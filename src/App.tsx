@@ -112,6 +112,13 @@ function formatSavedAt(unixSecs: number): string {
   )}`;
 }
 
+function formatClockTime(unixSecs: number): string {
+  if (!unixSecs) return "";
+  const d = new Date(unixSecs * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>("control");
   const [state, setState] = useState<AppStateSnapshot | null>(null);
@@ -1683,47 +1690,7 @@ export default function App() {
               </section>
             )}
 
-            {state.github_sync.logged_in && state.github_sync.pending_first_choice && (
-              <section className="glass-card first-choice-card">
-                <div className="section-head">
-                  <Cloud size={15} className="accent-blue" />
-                  <span>{t.syncFirstTitle}</span>
-                </div>
-                <div className="shortcut-hint">{t.syncFirstSub}</div>
-                {state.github_sync.cloud_summary && (
-                  <div className="last-memory">
-                    <span>
-                      @{state.github_sync.username} · {t.tabBookmarks}:{" "}
-                      {state.github_sync.cloud_summary.bookmark_count} ·{" "}
-                      {state.github_sync.cloud_summary.last_title ||
-                        state.github_sync.cloud_summary.language}
-                    </span>
-                  </div>
-                )}
-                <div className="settings-actions">
-                  <button
-                    type="button"
-                    className="ios-btn-primary"
-                    disabled={state.github_sync.syncing}
-                    onClick={() => handleResolveFirstSync("use_cloud")}
-                  >
-                    <CloudDownload size={14} />
-                    <span>{t.syncUseCloudBtn}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="ios-btn-primary pink"
-                    disabled={state.github_sync.syncing}
-                    onClick={() => handleResolveFirstSync("use_local")}
-                  >
-                    <CloudUpload size={14} />
-                    <span>{t.syncUseLocalBtn}</span>
-                  </button>
-                </div>
-              </section>
-            )}
-
-            {state.github_sync.logged_in && !state.github_sync.pending_first_choice && (
+            {state.github_sync.logged_in && (
               <section className="glass-card">
                 <div className="sync-profile-row">
                   <div className="sync-user-left">
@@ -1753,9 +1720,19 @@ export default function App() {
                   </button>
                 </div>
 
-                <div className="last-memory">
+                <div className="last-memory sync-status-meta">
+                  <span
+                    className={`sync-badge-pill ${
+                      state.github_sync.has_pending_changes ? "pending" : "clean"
+                    }`}
+                  >
+                    {state.github_sync.has_pending_changes ? t.syncPendingLabel : t.syncCleanLabel}
+                  </span>
                   <span>
                     {t.syncAutoHint}
+                    {state.github_sync.next_sync_at > 0
+                      ? ` · ${t.syncNextAt}${formatClockTime(state.github_sync.next_sync_at)}`
+                      : ""}
                     {state.github_sync.last_synced_at > 0
                       ? ` · ${t.syncLastTime}${formatSavedAt(
                           state.github_sync.last_synced_at
@@ -2027,6 +2004,86 @@ export default function App() {
             </div>
           </section>
         </>
+      )}
+
+      {/* Global Modal Dialog for Cloud vs Local Sync Choice on Login / Conflict */}
+      {state.github_sync.logged_in && state.github_sync.pending_first_choice && (
+        <div className="sync-modal-backdrop" role="dialog" aria-modal="true">
+          <div className="sync-choice-modal">
+            <div className="sync-modal-head">
+              <div className="hero-icon blue">
+                <Cloud size={17} />
+              </div>
+              <div>
+                <div className="sync-modal-title">{t.syncFirstTitle}</div>
+                <div className="sync-modal-sub">
+                  @{state.github_sync.username} · {t.syncFirstSub}
+                </div>
+              </div>
+            </div>
+
+            <div className="sync-compare-grid">
+              {state.github_sync.cloud_summary && (
+                <div className="sync-compare-box cloud">
+                  <div className="sync-compare-label">
+                    <CloudDownload size={12} />
+                    <span>{t.syncModalCloudLabel}</span>
+                  </div>
+                  <div className="sync-compare-stat">
+                    {t.tabBookmarks}: {state.github_sync.cloud_summary.bookmark_count} ·{" "}
+                    {state.github_sync.cloud_summary.language.toUpperCase()}
+                  </div>
+                  <div
+                    className="sync-compare-ep"
+                    title={state.github_sync.cloud_summary.last_title}
+                  >
+                    {state.github_sync.cloud_summary.last_title || "—"}
+                  </div>
+                </div>
+              )}
+
+              {state.github_sync.local_summary && (
+                <div className="sync-compare-box local">
+                  <div className="sync-compare-label">
+                    <CloudUpload size={12} />
+                    <span>{t.syncModalLocalLabel}</span>
+                  </div>
+                  <div className="sync-compare-stat">
+                    {t.tabBookmarks}: {state.github_sync.local_summary.bookmark_count} ·{" "}
+                    {state.github_sync.local_summary.language.toUpperCase()}
+                  </div>
+                  <div
+                    className="sync-compare-ep"
+                    title={state.github_sync.local_summary.last_title}
+                  >
+                    {state.github_sync.local_summary.last_title || "—"}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="sync-modal-actions">
+              <button
+                type="button"
+                className="ios-btn-primary"
+                disabled={state.github_sync.syncing}
+                onClick={() => handleResolveFirstSync("use_cloud")}
+              >
+                <CloudDownload size={14} />
+                <span>{t.syncUseCloudBtn}</span>
+              </button>
+              <button
+                type="button"
+                className="ios-btn-primary pink"
+                disabled={state.github_sync.syncing}
+                onClick={() => handleResolveFirstSync("use_local")}
+              >
+                <CloudUpload size={14} />
+                <span>{t.syncUseLocalBtn}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {statusBanner && (

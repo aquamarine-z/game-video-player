@@ -55,8 +55,11 @@ export interface GithubSyncStatus {
   first_sync_completed: boolean;
   pending_first_choice: boolean;
   cloud_summary: CloudConfigSummary | null;
+  local_summary: CloudConfigSummary | null;
   syncing: boolean;
   last_synced_at: number;
+  next_sync_at: number;
+  has_pending_changes: boolean;
   last_error: string | null;
   repo_not_private_warning: boolean;
   oauth_client_id: string;

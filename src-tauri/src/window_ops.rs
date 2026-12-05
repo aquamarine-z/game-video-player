@@ -43,8 +43,8 @@ fn now_unix_ms() -> u64 {
 }
 
 pub fn persist_and_sync(app: &AppHandle, cfg: crate::config::AppConfig) {
-    save_config_async(app, cfg);
-    crate::github_sync::schedule_github_upload(app);
+    save_config_async(app, cfg.clone());
+    crate::github_sync::stage_sync_snapshot(app, &cfg);
 }
 
 pub fn get_player(app: &AppHandle) -> Option<WebviewWindow> {
@@ -584,7 +584,7 @@ pub fn handle_player_sync_message(app: &AppHandle, info: PlayerPlaybackInfo) {
     let now_ms = now_unix_ms();
     let now_secs = now_unix_secs();
 
-    let (should_emit, disk_cfg, config_changed_for_sync) = {
+    let (should_emit, disk_cfg, episode_sync_cfg) = {
         let state = app.state::<AppState>();
         let mut guard = state.0.lock().unwrap();
 
@@ -596,6 +596,7 @@ pub fn handle_player_sync_message(app: &AppHandle, info: PlayerPlaybackInfo) {
         }
 
         let mut url_changed = false;
+        let mut episode_changed = false;
         let mut config_changed = false;
         if !info.url.is_empty() && info.url != "about:blank" {
             if guard.current_url != info.url {
@@ -604,12 +605,14 @@ pub fn handle_player_sync_message(app: &AppHandle, info: PlayerPlaybackInfo) {
             if guard.config.last_url != info.url {
                 guard.config.last_url = info.url.clone();
                 config_changed = true;
+                episode_changed = true;
             }
             guard.current_url = info.url.clone();
         }
         if !info.title.is_empty() && guard.config.last_title != info.title {
             guard.config.last_title = info.title.clone();
             config_changed = true;
+            episode_changed = true;
         }
         let mut status_changed = false;
         if guard.is_playing != info.is_playing {
@@ -658,16 +661,19 @@ pub fn handle_player_sync_message(app: &AppHandle, info: PlayerPlaybackInfo) {
                 if !info.url.is_empty() && info.url != "about:blank" && bm.url != info.url {
                     bm.url = info.url;
                     bm_changed = true;
+                    episode_changed = true;
                 }
                 let clean_title = info.title.trim();
                 if !clean_title.is_empty() {
                     if bm.video_title != clean_title {
                         bm.video_title = clean_title.to_string();
                         bm_changed = true;
+                        episode_changed = true;
                     }
                     if !bm.custom_label && bm.label != clean_title {
                         bm.label = clean_title.to_string();
                         bm_changed = true;
+                        episode_changed = true;
                     }
                 }
                 if info.has_video {
@@ -694,6 +700,7 @@ pub fn handle_player_sync_message(app: &AppHandle, info: PlayerPlaybackInfo) {
             } else {
                 guard.config.bound_bookmark_id = None;
                 config_changed = true;
+                episode_changed = true;
             }
         }
 
@@ -707,38 +714,51 @@ pub fn handle_player_sync_message(app: &AppHandle, info: PlayerPlaybackInfo) {
             None
         };
 
+        let episode_sync_cfg = if episode_changed {
+            Some(guard.config.clone())
+        } else {
+            None
+        };
+
         let should_emit = url_changed
             || status_changed
             || (bound_updated && now_ms >= guard.last_ui_emit_ms + 700);
-        (should_emit, disk_cfg, config_changed)
+        (should_emit, disk_cfg, episode_sync_cfg)
     };
 
     if let Some(cfg) = disk_cfg {
         save_config_async(app, cfg);
     }
-    if config_changed_for_sync {
-        crate::github_sync::schedule_playback_github_upload(app);
+    if let Some(ep_cfg) = episode_sync_cfg {
+        crate::github_sync::stage_sync_snapshot(app, &ep_cfg);
     }
     if should_emit {
         emit_state(app);
     }
 }
 
-pub async fn capture_and_persist_last_state(app: &AppHandle, upload_immediately: bool) {
+pub async fn capture_and_persist_last_state(app: &AppHandle, force_disk_save: bool) {
     sync_player_bounds_to_state(app);
     let info = query_player_playback_info(app).await;
 
-    let (cfg_to_save, changed) = {
+    let (cfg_to_save, changed, episode_changed) = {
         let state = app.state::<AppState>();
         let mut guard = state.0.lock().unwrap();
         let before_json = serde_json::to_string(&guard.config).ok();
+        let mut ep_changed = false;
 
         if let Some(info) = info {
             if !info.url.is_empty() && info.url != "about:blank" {
+                if guard.config.last_url != info.url {
+                    ep_changed = true;
+                }
                 guard.current_url = info.url.clone();
                 guard.config.last_url = info.url.clone();
             }
             if !info.title.is_empty() {
+                if guard.config.last_title != info.title {
+                    ep_changed = true;
+                }
                 guard.config.last_title = info.title.clone();
             }
             if info.has_video {
@@ -755,16 +775,19 @@ pub async fn capture_and_persist_last_state(app: &AppHandle, upload_immediately:
                         if !info.url.is_empty() && info.url != "about:blank" && bm.url != info.url {
                             bm.url = info.url;
                             bm_changed = true;
+                            ep_changed = true;
                         }
                         let clean_title = info.title.trim();
                         if !clean_title.is_empty() {
                             if bm.video_title != clean_title {
                                 bm.video_title = clean_title.to_string();
                                 bm_changed = true;
+                                ep_changed = true;
                             }
                             if !bm.custom_label && bm.label != clean_title {
                                 bm.label = clean_title.to_string();
                                 bm_changed = true;
+                                ep_changed = true;
                             }
                         }
                         if info.has_video {
@@ -793,21 +816,14 @@ pub async fn capture_and_persist_last_state(app: &AppHandle, upload_immediately:
 
         let after_json = serde_json::to_string(&guard.config).ok();
         let changed = before_json != after_json;
-        (guard.config.clone(), changed)
+        (guard.config.clone(), changed, ep_changed)
     };
 
-    if changed || upload_immediately {
+    if changed || force_disk_save {
         let _ = save_config(app, &cfg_to_save);
     }
-
-    if upload_immediately {
-        let _ = tokio::time::timeout(
-            Duration::from_millis(1800),
-            crate::github_sync::github_upload_if_changed(app),
-        )
-        .await;
-    } else if changed {
-        crate::github_sync::schedule_playback_github_upload(app);
+    if episode_changed {
+        crate::github_sync::stage_sync_snapshot(app, &cfg_to_save);
     }
 }
 

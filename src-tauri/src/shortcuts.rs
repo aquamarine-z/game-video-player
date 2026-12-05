@@ -369,8 +369,8 @@ pub fn apply_shortcuts(
     };
 
     if persist {
-        save_config_async(app, cfg_copy);
-        crate::github_sync::schedule_github_upload(app);
+        save_config_async(app, cfg_copy.clone());
+        crate::github_sync::stage_sync_snapshot(app, &cfg_copy);
     }
     emit_state(app);
     Ok(())

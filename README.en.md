@@ -28,7 +28,7 @@ A lightweight Windows always-on-top floating video overlay player built with **T
 
 - **4-Language UI & Private GitHub Cloud Sync**
   - Switch cleanly between **简体中文 / English / 日本語 / 한국어**.
-  - Export full configuration as JSON or sync across devices via a private GitHub repository (`aqua-settings-sync`) using **OAuth Device Flow** (authorizes in your default browser without creating extra PAT tokens; silent pull on startup, debounced upload on edits, and 1-minute throttled sync during playback).
+  - Export full configuration as JSON or sync bookmarks, shortcuts, window settings, and episode changes via a private GitHub repository (`aqua-settings-sync`) using **OAuth Device Flow** (authorizes in your default browser without creating extra PAT tokens; batches edits into a unified staging file synced at `:00` / `:30` or manually, with a local-vs-cloud choice dialog on login).
 
 ---
 

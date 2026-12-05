@@ -1361,6 +1361,166 @@ body {
   font-size: 11.5px;
 }
 
+.sync-status-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.sync-badge-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.sync-badge-pill.pending {
+  background: rgba(255, 159, 10, 0.22);
+  border: 0.5px solid rgba(255, 159, 10, 0.45);
+  color: #ffc266;
+}
+
+.sync-badge-pill.clean {
+  background: rgba(48, 209, 88, 0.16);
+  border: 0.5px solid rgba(48, 209, 88, 0.36);
+  color: #82ef9f;
+}
+
+/* Centered Modal Popup for Login Cloud vs Local Sync Choice */
+.window-shell > .sync-modal-backdrop {
+  position: absolute;
+  inset: 44px 0 0 0;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(8, 10, 16, 0.62);
+  backdrop-filter: blur(12px);
+  animation: sync-modal-fade 0.18s ease-out;
+}
+
+.sync-choice-modal {
+  width: 100%;
+  max-width: 440px;
+  padding: 16px;
+  border-radius: 20px;
+  background: rgba(28, 30, 38, 0.96);
+  border: 0.5px solid rgba(255, 255, 255, 0.24);
+  box-shadow:
+    0 20px 50px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: sync-modal-pop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes sync-modal-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sync-modal-pop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.sync-modal-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.sync-modal-title {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.sync-modal-sub {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.sync-compare-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.sync-compare-box {
+  padding: 9px 10px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 0.5px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sync-compare-box.cloud {
+  border-color: rgba(10, 132, 255, 0.36);
+  background: rgba(10, 132, 255, 0.1);
+}
+
+.sync-compare-box.local {
+  border-color: rgba(255, 55, 95, 0.36);
+  background: rgba(255, 55, 95, 0.09);
+}
+
+.sync-compare-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.sync-compare-box.cloud .sync-compare-label {
+  color: #82c4ff;
+}
+
+.sync-compare-box.local .sync-compare-label {
+  color: #ff9ab0;
+}
+
+.sync-compare-stat {
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.sync-compare-ep {
+  font-size: 11.5px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sync-modal-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.sync-modal-actions .ios-btn-primary {
+  justify-content: center;
+}
+
 .sync-profile-row {
   display: flex;
   align-items: center;

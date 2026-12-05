@@ -8,18 +8,15 @@ use crate::window_ops::{
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
 
 pub const SYNC_REPO_NAME: &str = "aqua-settings-sync";
 pub const SYNC_FILE_PATH: &str = "game-viedo-player/settings.json";
 pub const DEFAULT_GITHUB_OAUTH_CLIENT_ID: &str = "Ov23liOaxFUwgsJDlgyN";
-const PLAYBACK_SYNC_INTERVAL_SECS: u64 = 60;
+const HALF_HOUR_SECS: u64 = 1800;
 
-static UPLOAD_GENERATION: AtomicU64 = AtomicU64::new(0);
-static LAST_PLAYBACK_UPLOAD_SECS: AtomicU64 = AtomicU64::new(0);
-static PLAYBACK_TIMER_ACTIVE: AtomicBool = AtomicBool::new(false);
 static DEVICE_FLOW_GEN: AtomicU64 = AtomicU64::new(0);
 static UPLOAD_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -44,6 +41,7 @@ pub struct GithubSyncConfig {
     pub last_synced_sha: Option<String>,
     pub last_synced_at: u64,
     pub last_synced_json: String,
+    pub has_pending_changes: bool,
     pub oauth_client_id: String,
 }
 
@@ -63,8 +61,11 @@ pub struct GithubSyncStatus {
     pub first_sync_completed: bool,
     pub pending_first_choice: bool,
     pub cloud_summary: Option<CloudConfigSummary>,
+    pub local_summary: Option<CloudConfigSummary>,
     pub syncing: bool,
     pub last_synced_at: u64,
+    pub next_sync_at: u64,
+    pub has_pending_changes: bool,
     pub last_error: Option<String>,
     pub repo_not_private_warning: bool,
     pub oauth_client_id: String,
@@ -83,6 +84,32 @@ fn sync_config_path(app: &AppHandle) -> Option<PathBuf> {
         .app_config_dir()
         .ok()
         .map(|dir| dir.join("github_sync.json"))
+}
+
+fn pending_sync_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|dir| dir.join("pending_sync.json"))
+}
+
+fn next_half_hour_unix_secs(now: u64) -> u64 {
+    ((now / HALF_HOUR_SECS) + 1) * HALF_HOUR_SECS
+}
+
+fn write_pending_sync_json(app: &AppHandle, json: &str) {
+    let Some(path) = pending_sync_path(app) else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::write(path, json);
+}
+
+fn read_pending_sync_json(app: &AppHandle) -> Option<String> {
+    let path = pending_sync_path(app)?;
+    fs::read_to_string(path).ok().filter(|s| !s.trim().is_empty())
 }
 
 pub fn load_sync_config(app: &AppHandle) -> GithubSyncConfig {
@@ -108,6 +135,7 @@ pub fn save_sync_config(app: &AppHandle, cfg: &GithubSyncConfig) -> Result<(), S
 
 pub fn build_sync_status(
     cfg: &GithubSyncConfig,
+    local_cfg: &AppConfig,
     pending_first_choice: bool,
     cloud_summary: Option<CloudConfigSummary>,
     syncing: bool,
@@ -120,6 +148,12 @@ pub fn build_sync_status(
     } else {
         cfg.oauth_client_id.clone()
     };
+    let local_summary = Some(CloudConfigSummary {
+        bookmark_count: local_cfg.bookmarks.len(),
+        last_title: local_cfg.last_title.clone(),
+        language: local_cfg.language.clone(),
+        sha: String::new(),
+    });
     GithubSyncStatus {
         logged_in: cfg.logged_in,
         username: cfg.username.clone(),
@@ -127,8 +161,11 @@ pub fn build_sync_status(
         first_sync_completed: cfg.first_sync_completed,
         pending_first_choice,
         cloud_summary,
+        local_summary,
         syncing,
         last_synced_at: cfg.last_synced_at,
+        next_sync_at: next_half_hour_unix_secs(now_unix_secs()),
+        has_pending_changes: cfg.has_pending_changes,
         last_error,
         repo_not_private_warning,
         oauth_client_id: client_id,
@@ -706,6 +743,7 @@ pub async fn github_login(app: &AppHandle, raw_token: String) -> Result<(), Stri
             last_synced_sha: Some(sha),
             last_synced_at: 0,
             last_synced_json: String::new(),
+            has_pending_changes: false,
             oauth_client_id: preserved_client_id,
         };
         save_sync_config(app, &sync_cfg)?;
@@ -739,6 +777,7 @@ pub async fn github_login(app: &AppHandle, raw_token: String) -> Result<(), Stri
             }
         };
 
+    write_pending_sync_json(app, &local_json);
     let sync_cfg = GithubSyncConfig {
         token,
         username: user.login,
@@ -749,6 +788,7 @@ pub async fn github_login(app: &AppHandle, raw_token: String) -> Result<(), Stri
         last_synced_sha: Some(new_sha),
         last_synced_at: now_unix_secs(),
         last_synced_json: local_json,
+        has_pending_changes: false,
         oauth_client_id: preserved_client_id,
     };
     save_sync_config(app, &sync_cfg)?;
@@ -799,6 +839,7 @@ pub async fn github_resolve_first_sync(app: &AppHandle, strategy: &str) -> Resul
                 let guard = state.0.lock().unwrap();
                 serde_json::to_string_pretty(&guard.config).unwrap_or_default()
             };
+            write_pending_sync_json(app, &applied_json);
 
             let updated_sync = {
                 let state = app.state::<AppState>();
@@ -807,6 +848,7 @@ pub async fn github_resolve_first_sync(app: &AppHandle, strategy: &str) -> Resul
                 guard.github_sync.last_synced_sha = Some(sha);
                 guard.github_sync.last_synced_at = now_unix_secs();
                 guard.github_sync.last_synced_json = applied_json;
+                guard.github_sync.has_pending_changes = false;
                 guard.github_sync.clone()
             };
             save_sync_config(app, &updated_sync)?;
@@ -836,6 +878,7 @@ pub async fn github_resolve_first_sync(app: &AppHandle, strategy: &str) -> Resul
                     return Err(err);
                 }
             };
+            write_pending_sync_json(app, &local_json);
 
             let updated_sync = {
                 let state = app.state::<AppState>();
@@ -844,6 +887,7 @@ pub async fn github_resolve_first_sync(app: &AppHandle, strategy: &str) -> Resul
                 guard.github_sync.last_synced_sha = Some(new_sha);
                 guard.github_sync.last_synced_at = now_unix_secs();
                 guard.github_sync.last_synced_json = local_json;
+                guard.github_sync.has_pending_changes = false;
                 guard.github_sync.clone()
             };
             save_sync_config(app, &updated_sync)?;
@@ -860,7 +904,7 @@ pub async fn github_resolve_first_sync(app: &AppHandle, strategy: &str) -> Resul
 pub async fn github_pull_silently(app: &AppHandle, force: bool) -> Result<bool, String> {
     let _sync_guard = UPLOAD_MUTEX.lock().await;
 
-    let (logged_in, first_done, token, username, last_sha) = {
+    let (logged_in, first_done, token, username, last_sha, has_pending) = {
         let state = app.state::<AppState>();
         let guard = state.0.lock().unwrap();
         (
@@ -869,10 +913,11 @@ pub async fn github_pull_silently(app: &AppHandle, force: bool) -> Result<bool, 
             guard.github_sync.token.clone(),
             guard.github_sync.username.clone(),
             guard.github_sync.last_synced_sha.clone(),
+            guard.github_sync.has_pending_changes,
         )
     };
 
-    if !logged_in || !first_done || token.is_empty() || username.is_empty() {
+    if !logged_in || token.is_empty() || username.is_empty() {
         return Ok(false);
     }
 
@@ -910,6 +955,23 @@ pub async fn github_pull_silently(app: &AppHandle, force: bool) -> Result<bool, 
         return Ok(false);
     };
 
+    // Unresolved login choice or both local pending edits & newer cloud SHA -> open choice modal
+    if !first_done || (!force && has_pending && last_sha.as_deref() != Some(sha.as_str())) {
+        let summary = CloudConfigSummary {
+            bookmark_count: cloud_cfg.bookmarks.len(),
+            last_title: cloud_cfg.last_title.clone(),
+            language: cloud_cfg.language.clone(),
+            sha: sha.clone(),
+        };
+        {
+            let state = app.state::<AppState>();
+            let mut guard = state.0.lock().unwrap();
+            guard.github_sync.last_synced_sha = Some(sha);
+        }
+        set_sync_ui_state(app, false, None, false, Some(true), Some(Some(summary)));
+        return Ok(false);
+    }
+
     let changed = force || last_sha.as_deref() != Some(sha.as_str());
     let pulled_json = if changed {
         apply_cloud_config_silently(app, cloud_cfg);
@@ -921,11 +983,20 @@ pub async fn github_pull_silently(app: &AppHandle, force: bool) -> Result<bool, 
         serde_json::to_string_pretty(&cloud_cfg).ok()
     };
 
+    if changed {
+        if let Some(ref j) = pulled_json {
+            write_pending_sync_json(app, j);
+        }
+    }
+
     let updated_sync = {
         let state = app.state::<AppState>();
         let mut guard = state.0.lock().unwrap();
         guard.github_sync.last_synced_sha = Some(sha);
         guard.github_sync.last_synced_at = now_unix_secs();
+        if changed {
+            guard.github_sync.has_pending_changes = false;
+        }
         if changed || guard.github_sync.last_synced_json.is_empty() {
             if let Some(j) = pulled_json {
                 guard.github_sync.last_synced_json = j;
@@ -942,10 +1013,21 @@ async fn github_upload_internal(
     app: &AppHandle,
     force: bool,
     show_ui_busy: bool,
+    use_staged_file: bool,
 ) -> Result<(), String> {
     let _upload_guard = UPLOAD_MUTEX.lock().await;
 
-    let (logged_in, first_done, token, username, branch, existing_sha, last_synced_json, local_cfg) = {
+    let (
+        logged_in,
+        first_done,
+        token,
+        username,
+        branch,
+        existing_sha,
+        last_synced_json,
+        has_pending,
+        local_cfg,
+    ) = {
         let state = app.state::<AppState>();
         let guard = state.0.lock().unwrap();
         (
@@ -956,6 +1038,7 @@ async fn github_upload_internal(
             guard.github_sync.default_branch.clone(),
             guard.github_sync.last_synced_sha.clone(),
             guard.github_sync.last_synced_json.clone(),
+            guard.github_sync.has_pending_changes,
             guard.config.clone(),
         )
     };
@@ -964,10 +1047,31 @@ async fn github_upload_internal(
         return Ok(());
     }
 
-    let current_json =
-        serde_json::to_string_pretty(&local_cfg).map_err(|e| format!("序列化本地配置失败: {e}"))?;
+    let current_json = if use_staged_file {
+        if !has_pending {
+            return Ok(());
+        }
+        match read_pending_sync_json(app) {
+            Some(j) => j,
+            None => serde_json::to_string_pretty(&local_cfg)
+                .map_err(|e| format!("序列化本地配置失败: {e}"))?,
+        }
+    } else {
+        let j = serde_json::to_string_pretty(&local_cfg)
+            .map_err(|e| format!("序列化本地配置失败: {e}"))?;
+        write_pending_sync_json(app, &j);
+        j
+    };
 
     if !force && !last_synced_json.is_empty() && last_synced_json == current_json {
+        let updated_sync = {
+            let state = app.state::<AppState>();
+            let mut guard = state.0.lock().unwrap();
+            guard.github_sync.has_pending_changes = false;
+            guard.github_sync.clone()
+        };
+        let _ = save_sync_config(app, &updated_sync);
+        emit_state(app);
         return Ok(());
     }
 
@@ -1018,8 +1122,6 @@ async fn github_upload_internal(
         }
     };
 
-    LAST_PLAYBACK_UPLOAD_SECS.store(now_unix_secs(), Ordering::SeqCst);
-
     let updated_sync = {
         let state = app.state::<AppState>();
         let mut guard = state.0.lock().unwrap();
@@ -1027,6 +1129,7 @@ async fn github_upload_internal(
         guard.github_sync.last_synced_sha = Some(new_sha);
         guard.github_sync.last_synced_at = now_unix_secs();
         guard.github_sync.last_synced_json = current_json;
+        guard.github_sync.has_pending_changes = false;
         guard.github_sync.clone()
     };
     let _ = save_sync_config(app, &updated_sync);
@@ -1035,81 +1138,61 @@ async fn github_upload_internal(
 }
 
 pub async fn github_upload_now(app: &AppHandle) -> Result<(), String> {
-    github_upload_internal(app, true, true).await
+    github_upload_internal(app, true, true, false).await
 }
 
-pub async fn github_upload_if_changed(app: &AppHandle) -> Result<(), String> {
-    github_upload_internal(app, false, false).await
-}
-
-fn has_unsynced_local_changes(app: &AppHandle) -> bool {
-    let state = app.state::<AppState>();
-    let guard = state.0.lock().unwrap();
-    if !guard.github_sync.logged_in || !guard.github_sync.first_sync_completed || guard.exiting {
-        return false;
-    }
-    if guard.github_sync.last_synced_json.is_empty() {
-        return true;
-    }
-    serde_json::to_string_pretty(&guard.config)
-        .map(|json| json != guard.github_sync.last_synced_json)
-        .unwrap_or(true)
-}
-
-/// Debounced background upload triggered when discrete user settings/bookmarks/shortcuts change.
-pub fn schedule_github_upload(app: &AppHandle) {
-    if !has_unsynced_local_changes(app) {
+/// Writes discrete setting/bookmark/shortcut/episode changes into one unified local staging file
+/// (`pending_sync.json`) so they accumulate and upload together at `:00` / `:30` (or on manual sync).
+pub fn stage_sync_snapshot(app: &AppHandle, cfg: &AppConfig) {
+    let Ok(json) = serde_json::to_string_pretty(cfg) else {
         return;
-    }
-
-    let upload_gen = UPLOAD_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
-    let app_clone = app.clone();
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(2500)).await;
-        if UPLOAD_GENERATION.load(Ordering::SeqCst) != upload_gen {
+    };
+    let (should_write, sync_to_save) = {
+        let state = app.state::<AppState>();
+        let mut guard = state.0.lock().unwrap();
+        if !guard.github_sync.logged_in || !guard.github_sync.first_sync_completed {
             return;
         }
-        let _ = github_upload_internal(&app_clone, false, false).await;
-    });
-}
+        let dirty = guard.github_sync.last_synced_json.is_empty()
+            || guard.github_sync.last_synced_json != json;
+        let changed_flag = guard.github_sync.has_pending_changes != dirty;
+        guard.github_sync.has_pending_changes = dirty;
+        (true, if changed_flag { Some(guard.github_sync.clone()) } else { None })
+    };
 
-/// Throttled background upload for continuous video playback progress (at most once per 60s,
-/// and only when the serialized config actually changed).
-pub fn schedule_playback_github_upload(app: &AppHandle) {
-    if !has_unsynced_local_changes(app) {
-        return;
-    }
-
-    let now = now_unix_secs();
-    let last = LAST_PLAYBACK_UPLOAD_SECS.load(Ordering::SeqCst);
-    if last == 0 {
-        let _ = LAST_PLAYBACK_UPLOAD_SECS.compare_exchange(0, now, Ordering::SeqCst, Ordering::SeqCst);
-    }
-
-    let effective_last = LAST_PLAYBACK_UPLOAD_SECS.load(Ordering::SeqCst);
-    let elapsed = now.saturating_sub(effective_last);
-
-    if elapsed >= PLAYBACK_SYNC_INTERVAL_SECS {
-        LAST_PLAYBACK_UPLOAD_SECS.store(now, Ordering::SeqCst);
+    if should_write {
         let app_clone = app.clone();
         tauri::async_runtime::spawn(async move {
-            let _ = github_upload_internal(&app_clone, false, false).await;
+            let _ = tokio::task::spawn_blocking(move || {
+                write_pending_sync_json(&app_clone, &json);
+                if let Some(sc) = sync_to_save {
+                    let _ = save_sync_config(&app_clone, &sc);
+                }
+            })
+            .await;
         });
-        return;
     }
+    emit_state(app);
+}
 
-    if PLAYBACK_TIMER_ACTIVE.swap(true, Ordering::SeqCst) {
-        return;
-    }
-
-    let wait_secs = PLAYBACK_SYNC_INTERVAL_SECS.saturating_sub(elapsed).max(1);
-    let app_clone = app.clone();
+pub fn spawn_half_hour_sync_scheduler(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(wait_secs)).await;
-        PLAYBACK_TIMER_ACTIVE.store(false, Ordering::SeqCst);
-        if has_unsynced_local_changes(&app_clone) {
-            LAST_PLAYBACK_UPLOAD_SECS.store(now_unix_secs(), Ordering::SeqCst);
-            let _ = github_upload_internal(&app_clone, false, false).await;
+        loop {
+            let now = now_unix_secs();
+            let rem = now % HALF_HOUR_SECS;
+            let wait_secs = (HALF_HOUR_SECS - rem).max(1);
+            tokio::time::sleep(Duration::from_secs(wait_secs)).await;
+
+            let exiting = {
+                let state = app.state::<AppState>();
+                let guard = state.0.lock().unwrap();
+                guard.exiting
+            };
+            if exiting {
+                break;
+            }
+            let _ = github_upload_internal(&app, false, false, true).await;
+            emit_state(&app);
         }
     });
 }
@@ -1122,8 +1205,6 @@ pub fn spawn_startup_github_pull(app: AppHandle) {
 }
 
 pub fn github_logout(app: &AppHandle) -> Result<(), String> {
-    LAST_PLAYBACK_UPLOAD_SECS.store(0, Ordering::SeqCst);
-    PLAYBACK_TIMER_ACTIVE.store(false, Ordering::SeqCst);
     DEVICE_FLOW_GEN.fetch_add(1, Ordering::SeqCst);
     let preserved_client_id = {
         let state = app.state::<AppState>();
@@ -1135,6 +1216,9 @@ pub fn github_logout(app: &AppHandle) -> Result<(), String> {
         ..Default::default()
     };
     save_sync_config(app, &cleared)?;
+    if let Some(p) = pending_sync_path(app) {
+        let _ = fs::remove_file(p);
+    }
     {
         let state = app.state::<AppState>();
         let mut guard = state.0.lock().unwrap();

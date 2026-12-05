@@ -250,6 +250,7 @@ pub fn build_snapshot(runtime: &RuntimeState) -> AppStateSnapshot {
         bookmarks: runtime.config.bookmarks.clone(),
         github_sync: build_sync_status(
             &runtime.github_sync,
+            &runtime.config,
             runtime.github_pending_first_choice,
             runtime.github_cloud_summary.clone(),
             runtime.github_syncing,

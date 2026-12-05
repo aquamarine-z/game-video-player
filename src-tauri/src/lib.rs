@@ -694,6 +694,7 @@ pub fn run() {
             shortcuts::spawn_input_monitor(handle.clone());
             spawn_periodic_state_saver(handle.clone());
             github_sync::spawn_startup_github_pull(handle.clone());
+            github_sync::spawn_half_hour_sync_scheduler(handle.clone());
             #[cfg(target_os = "windows")]
             spawn_single_instance_wakeup_listener(handle, wakeup_event);
 
