@@ -722,7 +722,8 @@ pub fn handle_player_sync_message(app: &AppHandle, info: PlayerPlaybackInfo) {
 
         let should_emit = url_changed
             || status_changed
-            || (bound_updated && now_ms >= guard.last_ui_emit_ms + 700);
+            || ((bound_updated || (info.has_video && config_changed))
+                && now_ms >= guard.last_ui_emit_ms + 700);
         (should_emit, disk_cfg, episode_sync_cfg)
     };
 
@@ -1327,5 +1328,31 @@ pub fn step_episode(app: &AppHandle, delta: isize) -> Result<(), String> {
         return Err("播放器窗口未打开".to_string());
     }
     eval_player(app, &player_js::step_episode_script(delta));
+    Ok(())
+}
+
+pub fn seek_to_position(app: &AppHandle, position: f64) -> Result<(), String> {
+    if get_player(app).is_none() {
+        return Err("播放器窗口未打开".to_string());
+    }
+    let clamped = if position.is_finite() && position >= 0.0 {
+        position
+    } else {
+        0.0
+    };
+    {
+        let state = app.state::<AppState>();
+        let mut guard = state.0.lock().unwrap();
+        let dur = guard.config.last_duration;
+        let final_pos = if dur > 0.0 { clamped.min(dur) } else { clamped };
+        guard.config.last_position = final_pos;
+        if let Some(bound_id) = guard.config.bound_bookmark_id.clone() {
+            if let Some(bm) = guard.config.bookmarks.iter_mut().find(|b| b.id == bound_id) {
+                bm.position = final_pos;
+            }
+        }
+    }
+    eval_player(app, &player_js::seek_to_script(clamped));
+    emit_state(app);
     Ok(())
 }

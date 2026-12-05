@@ -582,6 +582,39 @@ pub fn seek_script(delta_seconds: f64) -> String {
   const dur = Number.isFinite(v.duration) ? v.duration : Infinity;
   v.currentTime = Math.max(0, Math.min(dur, v.currentTime + ({delta_seconds})));
   __gvpToast({label_json});
+  if (window.__gvpEmitSyncNow) window.__gvpEmitSyncNow();
+}})();"#
+    )
+}
+
+pub fn seek_to_script(position_seconds: f64) -> String {
+    let total = if position_seconds.is_finite() && position_seconds >= 0.0 {
+        position_seconds.floor() as u64
+    } else {
+        0
+    };
+    let h = total / 3600;
+    let m = (total % 3600) / 60;
+    let s = total % 60;
+    let ts = if h > 0 {
+        format!("{h:02}:{m:02}:{s:02}")
+    } else {
+        format!("{m:02}:{s:02}")
+    };
+    let toast_json = serde_json::to_string(&format!("⏱ 定位至 {ts}"))
+        .unwrap_or_else(|_| "\"\"".to_string());
+    format!(
+        r#"(() => {{
+  {OSD_JS_PRELUDE}
+  const v = __gvpFindVideo();
+  if (!v) {{
+    __gvpToast('未检测到视频播放器');
+    return;
+  }}
+  const dur = Number.isFinite(v.duration) ? v.duration : Infinity;
+  v.currentTime = Math.max(0, Math.min(dur, {position_seconds}));
+  __gvpToast({toast_json});
+  if (window.__gvpEmitSyncNow) window.__gvpEmitSyncNow();
 }})();"#
     )
 }

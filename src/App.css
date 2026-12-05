@@ -352,7 +352,7 @@ body {
 .window-shell > .glass-toast {
   position: absolute;
   left: 50%;
-  bottom: 66px;
+  bottom: 102px;
   transform: translateX(-50%);
   z-index: 40;
   max-width: calc(100% - 28px);
@@ -370,7 +370,7 @@ body {
 }
 
 .window-shell > .glass-toast.above-bound {
-  bottom: 102px;
+  bottom: 136px;
 }
 
 @keyframes glass-toast-in {
@@ -1548,17 +1548,137 @@ body {
   gap: 4px;
 }
 
-/* Persistent Cupertino Mini Playback Dock */
+/* Persistent 2-Row Cupertino Mini Playback Dock */
 .playback-dock {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 9px 14px;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 14px 10px;
   border-top: 0.5px solid var(--hairline);
   background: rgba(255, 255, 255, 0.04);
   backdrop-filter: blur(30px) saturate(180%);
   flex-shrink: 0;
+}
+
+.dock-row-playback {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.dock-transport-group,
+.dock-episode-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 112px;
+  flex-shrink: 0;
+}
+
+.dock-transport-group {
+  justify-content: flex-start;
+}
+
+.dock-episode-group {
+  justify-content: flex-end;
+}
+
+.dock-episode-group.is-empty {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.ios-chip.active-blue {
+  background: rgba(10, 132, 255, 0.24);
+  border-color: rgba(10, 132, 255, 0.52);
+  color: #8ac8ff;
+}
+
+.ios-chip.active-blue:hover {
+  background: rgba(10, 132, 255, 0.34);
+  color: #a8d8ff;
+}
+
+.dock-scrubber-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dock-time {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.dock-scrubber {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  min-width: 60px;
+  height: 5px;
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+  background: linear-gradient(
+    to right,
+    rgba(255, 255, 255, 0.88) 0%,
+    rgba(255, 255, 255, 0.88) var(--scrub-pct, 0%),
+    rgba(255, 255, 255, 0.16) var(--scrub-pct, 0%),
+    rgba(255, 255, 255, 0.16) 100%
+  );
+  transition: height 0.12s ease, opacity 0.15s ease;
+}
+
+.dock-scrubber:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.dock-scrubber:not(:disabled):hover {
+  height: 6px;
+}
+
+.dock-scrubber::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 0.5px solid rgba(0, 0, 0, 0.18);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+  transition: transform 0.12s ease;
+}
+
+.dock-scrubber:not(:disabled):hover::-webkit-slider-thumb,
+.dock-scrubber:not(:disabled):active::-webkit-slider-thumb {
+  transform: scale(1.18);
+}
+
+.dock-row-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dock-tools-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dock-vol-pill {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  min-width: 34px;
 }
 
 .dock-btn {
@@ -1576,6 +1696,11 @@ body {
   justify-content: center;
   cursor: pointer;
   transition: background 0.15s ease, transform 0.1s ease, box-shadow 0.18s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.dock-btn.dock-btn-sm {
+  height: 30px;
+  width: 30px;
 }
 
 .dock-btn:disabled {
@@ -1600,15 +1725,15 @@ body {
 }
 
 .dock-btn.play-circle {
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   background: rgba(255, 255, 255, 0.9);
   border-color: rgba(255, 255, 255, 0.5);
   color: #141418;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
 }
 
-.dock-btn.play-circle:hover {
+.dock-btn.play-circle:not(:disabled):hover {
   background: #ffffff;
 }
 
@@ -1624,11 +1749,23 @@ body {
   box-shadow: 0 0 14px rgba(10, 132, 255, 0.48);
 }
 
+.dock-btn.active-blue:not(:disabled):hover {
+  background: #2492ff;
+  border-color: rgba(160, 210, 255, 0.75);
+  box-shadow: 0 0 18px rgba(10, 132, 255, 0.68);
+}
+
 .dock-btn.active-pink {
   background: var(--ios-pink);
   border-color: rgba(255, 140, 165, 0.55);
   color: #fff;
   box-shadow: 0 0 14px rgba(255, 55, 95, 0.45);
+}
+
+.dock-btn.active-pink:not(:disabled):hover {
+  background: #ff5275;
+  border-color: rgba(255, 170, 190, 0.75);
+  box-shadow: 0 0 18px rgba(255, 55, 95, 0.65);
 }
 
 .dock-sep {
@@ -1641,7 +1778,7 @@ body {
 /* Animated Cupertino Episode Picker Popover */
 .window-shell > .episodes-backdrop {
   position: absolute;
-  inset: 44px 0 56px 0;
+  inset: 44px 0 94px 0;
   z-index: 30;
   background: rgba(8, 10, 14, 0.36);
   opacity: 0;
@@ -1658,11 +1795,11 @@ body {
   position: absolute;
   left: 14px;
   right: 14px;
-  bottom: 64px;
+  bottom: 102px;
   z-index: 35;
   display: flex;
   flex-direction: column;
-  max-height: min(380px, calc(100% - 130px));
+  max-height: min(360px, calc(100% - 170px));
   border-radius: 18px;
   background: rgba(26, 27, 34, 0.94);
   border: 0.5px solid rgba(255, 255, 255, 0.22);
@@ -1681,7 +1818,7 @@ body {
 }
 
 .window-shell > .episodes-popover.above-bound {
-  bottom: 98px;
+  bottom: 134px;
 }
 
 .window-shell > .episodes-popover.open {

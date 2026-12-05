@@ -900,7 +900,7 @@ dependencies = [
 
 [[package]]
 name = "game_video_player"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",

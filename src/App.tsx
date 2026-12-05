@@ -141,6 +141,8 @@ export default function App() {
   const [githubTokenInput, setGithubTokenInput] = useState("");
   const [clientIdInput, setClientIdInput] = useState("Ov23liOaxFUwgsJDlgyN");
   const [startingDeviceFlow, setStartingDeviceFlow] = useState(false);
+  const [scrubPos, setScrubPos] = useState<number | null>(null);
+  const scrubClearTimerRef = useRef<number | null>(null);
   const [episodesMounted, setEpisodesMounted] = useState(false);
   const [episodesOpen, setEpisodesOpen] = useState(false);
   const episodesScrollRef = useRef<HTMLDivElement | null>(null);
@@ -404,6 +406,21 @@ export default function App() {
       await invoke("cmd_select_episode", { index });
     } catch (err) {
       showNotice("err", String(err));
+    }
+  };
+
+  const commitSeekPosition = async (position: number) => {
+    try {
+      await invoke("cmd_seek_to", { position });
+    } catch (err) {
+      showNotice("err", String(err));
+    } finally {
+      if (scrubClearTimerRef.current) {
+        window.clearTimeout(scrubClearTimerRef.current);
+      }
+      scrubClearTimerRef.current = window.setTimeout(() => {
+        setScrubPos(null);
+      }, 280);
     }
   };
 
@@ -1048,11 +1065,11 @@ export default function App() {
                 </span>
               </div>
               <div className="chip-row">
-                {[0, 30, 60, 100].map((pct) => (
+                {[0, 30, 60, 85, 100].map((pct) => (
                   <button
                     key={pct}
                     type="button"
-                    className="ios-chip"
+                    className={`ios-chip ${Math.round(state.opacity * 100) === pct ? "active-blue" : ""}`}
                     onClick={() => handleOpacityChange(pct / 100)}
                   >
                     {pct}%
@@ -1062,6 +1079,7 @@ export default function App() {
               <div className="chip-row">
                 {[
                   { label: "480×270", w: 480, h: 270 },
+                  { label: "560×315", w: 560, h: 315 },
                   { label: "640×360", w: 640, h: 360 },
                   { label: "960×540", w: 960, h: 540 },
                 ].map((sz) => (
@@ -1808,127 +1826,195 @@ export default function App() {
         </div>
       )}
 
-      {/* Persistent Cupertino Mini Playback Dock */}
+      {/* Persistent 2-Row Symmetrical Cupertino Mini Playback Dock */}
       <footer className="playback-dock">
-        {state.episodes?.hasEpisodes && state.episodes.items.length > 1 && (
-          <button
-            type="button"
-            className="dock-btn"
-            disabled={state.episodes.currentIndex <= 0}
-            title={t.epPrev}
-            onClick={handlePrevEpisode}
-          >
-            <SkipBack size={14} />
-          </button>
-        )}
-        <button
-          type="button"
-          className="dock-btn"
-          title={`快退 5s (${shortcutFor("seek_backward")})`}
-          onClick={() => handleTrigger("seek_backward")}
-        >
-          <RotateCcw size={15} />
-        </button>
-        <button
-          type="button"
-          className={`dock-btn play-circle ${state.is_playing ? "playing" : ""}`}
-          title={`${state.is_playing ? "暂停" : "播放"} (${shortcutFor("toggle_play_pause")})`}
-          onClick={() => handleTrigger("toggle_play_pause")}
-        >
-          {state.is_playing ? <ApplePauseIcon /> : <ApplePlayIcon />}
-        </button>
-        <button
-          type="button"
-          className="dock-btn"
-          title={`快进 5s (${shortcutFor("seek_forward")})`}
-          onClick={() => handleTrigger("seek_forward")}
-        >
-          <RotateCw size={15} />
-        </button>
-        {state.episodes?.hasEpisodes && state.episodes.items.length > 1 && (
-          <button
-            type="button"
-            className="dock-btn"
-            disabled={
-              state.episodes.currentIndex >= 0 &&
-              state.episodes.currentIndex >= state.episodes.items.length - 1
-            }
-            title={t.epNext}
-            onClick={handleNextEpisode}
-          >
-            <SkipForward size={14} />
-          </button>
-        )}
+        {/* Top Row: Playback (Left) + Centered Progress Bar (Middle) + Episode Controls/Reserved Slot (Right) */}
+        <div className="dock-row-playback">
+          <div className="dock-transport-group">
+            <button
+              type="button"
+              className="dock-btn"
+              title={`快退 5s (${shortcutFor("seek_backward")})`}
+              onClick={() => handleTrigger("seek_backward")}
+            >
+              <RotateCcw size={15} />
+            </button>
+            <button
+              type="button"
+              className={`dock-btn play-circle ${state.is_playing ? "playing" : ""}`}
+              title={`${state.is_playing ? "暂停" : "播放"} (${shortcutFor("toggle_play_pause")})`}
+              onClick={() => handleTrigger("toggle_play_pause")}
+            >
+              {state.is_playing ? <ApplePauseIcon /> : <ApplePlayIcon />}
+            </button>
+            <button
+              type="button"
+              className="dock-btn"
+              title={`快进 5s (${shortcutFor("seek_forward")})`}
+              onClick={() => handleTrigger("seek_forward")}
+            >
+              <RotateCw size={15} />
+            </button>
+          </div>
 
-        <span className="dock-sep" />
+          {(() => {
+            const dur = state.last_duration > 0 ? state.last_duration : 0;
+            const cur = scrubPos ?? state.last_position;
+            const clampedCur = dur > 0 ? Math.min(dur, Math.max(0, cur)) : 0;
+            const pct = dur > 0 ? Math.min(100, Math.max(0, (clampedCur / dur) * 100)) : 0;
+            return (
+              <div className="dock-scrubber-wrap">
+                <span className="dock-time">{formatDuration(clampedCur)}</span>
+                <input
+                  type="range"
+                  className="dock-scrubber"
+                  min={0}
+                  max={dur > 0 ? dur : 1}
+                  step={0.5}
+                  disabled={dur <= 0}
+                  value={clampedCur}
+                  style={{ "--scrub-pct": `${pct}%` } as React.CSSProperties}
+                  aria-label="播放进度"
+                  onChange={(e) => setScrubPos(Number(e.target.value))}
+                  onMouseUp={(e) =>
+                    commitSeekPosition(Number((e.target as HTMLInputElement).value))
+                  }
+                  onTouchEnd={(e) =>
+                    commitSeekPosition(Number((e.target as HTMLInputElement).value))
+                  }
+                  onKeyUp={(e) => {
+                    if (
+                      e.key === "ArrowLeft" ||
+                      e.key === "ArrowRight" ||
+                      e.key === "Home" ||
+                      e.key === "End"
+                    ) {
+                      commitSeekPosition(Number((e.target as HTMLInputElement).value));
+                    }
+                  }}
+                />
+                <span className="dock-time">{formatDuration(dur)}</span>
+              </div>
+            );
+          })()}
 
-        <button
-          type="button"
-          className="dock-btn"
-          title={`音量 -10% (${shortcutFor("volume_down")})`}
-          onClick={() => handleTrigger("volume_down")}
-        >
-          <Volume1 size={15} />
-        </button>
-        <button
-          type="button"
-          className="dock-btn"
-          title={`音量 +10% (${shortcutFor("volume_up")})`}
-          onClick={() => handleTrigger("volume_up")}
-        >
-          <Volume2 size={15} />
-        </button>
-        <button
-          type="button"
-          className={`dock-btn ${state.muted ? "active-pink" : ""}`}
-          title={`静音 (${shortcutFor("toggle_mute")})`}
-          onClick={() => handleTrigger("toggle_mute")}
-        >
-          <VolumeX size={15} />
-        </button>
+          {(() => {
+            const hasEp = Boolean(
+              state.episodes?.hasEpisodes && state.episodes.items.length > 1
+            );
+            return (
+              <div
+                className={`dock-episode-group ${hasEp ? "" : "is-empty"}`}
+                aria-hidden={!hasEp}
+              >
+                <button
+                  type="button"
+                  className="dock-btn"
+                  tabIndex={hasEp ? 0 : -1}
+                  disabled={!hasEp || state.episodes.currentIndex <= 0}
+                  title={t.epPrev}
+                  onClick={handlePrevEpisode}
+                >
+                  <SkipBack size={14} />
+                </button>
+                <button
+                  type="button"
+                  className={`dock-btn ${episodesOpen && hasEp ? "active-blue" : ""}`}
+                  tabIndex={hasEp ? 0 : -1}
+                  disabled={!hasEp}
+                  title={
+                    hasEp
+                      ? `${t.epListBtn} (${
+                          state.episodes.currentIndex >= 0 ? state.episodes.currentIndex + 1 : 1
+                        }/${state.episodes.items.length})`
+                      : t.epListBtn
+                  }
+                  onClick={toggleEpisodesPopover}
+                >
+                  <ListVideo size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="dock-btn"
+                  tabIndex={hasEp ? 0 : -1}
+                  disabled={
+                    !hasEp ||
+                    (state.episodes.currentIndex >= 0 &&
+                      state.episodes.currentIndex >= state.episodes.items.length - 1)
+                  }
+                  title={t.epNext}
+                  onClick={handleNextEpisode}
+                >
+                  <SkipForward size={14} />
+                </button>
+              </div>
+            );
+          })()}
+        </div>
 
-        <span className="dock-sep" />
+        {/* Bottom Row: Audio (Left) + Display Modes (Right) */}
+        <div className="dock-row-tools">
+          <div className="dock-tools-group">
+            <button
+              type="button"
+              className="dock-btn dock-btn-sm"
+              title={`音量 -10% (${shortcutFor("volume_down")})`}
+              onClick={() => handleTrigger("volume_down")}
+            >
+              <Volume1 size={14} />
+            </button>
+            <button
+              type="button"
+              className="dock-btn dock-btn-sm"
+              title={`音量 +10% (${shortcutFor("volume_up")})`}
+              onClick={() => handleTrigger("volume_up")}
+            >
+              <Volume2 size={14} />
+            </button>
+            <button
+              type="button"
+              className={`dock-btn dock-btn-sm ${state.muted ? "active-pink" : ""}`}
+              title={`静音 (${shortcutFor("toggle_mute")})`}
+              onClick={() => handleTrigger("toggle_mute")}
+            >
+              <VolumeX size={14} />
+            </button>
+            <span className="dock-vol-pill">
+              {state.muted ? "MUTE" : `${Math.round(state.volume * 100)}%`}
+            </span>
+          </div>
 
-        {state.episodes?.hasEpisodes && state.episodes.items.length > 1 && (
-          <button
-            type="button"
-            className={`dock-btn ${episodesOpen ? "active-blue" : ""}`}
-            title={`${t.epListBtn} (${
-              state.episodes.currentIndex >= 0 ? state.episodes.currentIndex + 1 : 1
-            }/${state.episodes.items.length})`}
-            onClick={toggleEpisodesPopover}
-          >
-            <ListVideo size={14} />
-          </button>
-        )}
-        <button
-          type="button"
-          className={`dock-btn ${state.web_fullscreen ? "active-blue" : ""}`}
-          title={`窗口全屏播放 (${shortcutFor("toggle_web_fullscreen")})`}
-          onClick={() => handleTrigger("toggle_web_fullscreen")}
-        >
-          <Maximize2 size={14} />
-        </button>
-        <button
-          type="button"
-          className={`dock-btn ${state.danmaku_enabled ? "active-blue" : ""}`}
-          title={`弹幕开关 (${shortcutFor("toggle_danmaku")})`}
-          onClick={() => handleTrigger("toggle_danmaku")}
-        >
-          <MessageSquare size={14} />
-        </button>
-        <button
-          type="button"
-          className={`dock-btn ${state.fullscreen ? "active-blue" : ""}`}
-          title={`一键全屏播放 (${shortcutFor("toggle_fullscreen")})`}
-          onClick={() =>
-            invoke("cmd_set_fullscreen", { enabled: !state.fullscreen }).catch((err) =>
-              showNotice("err", String(err))
-            )
-          }
-        >
-          <Maximize size={14} />
-        </button>
+          <div className="dock-tools-group">
+            <button
+              type="button"
+              className={`dock-btn dock-btn-sm ${state.web_fullscreen ? "active-blue" : ""}`}
+              title={`窗口全屏播放 (${shortcutFor("toggle_web_fullscreen")})`}
+              onClick={() => handleTrigger("toggle_web_fullscreen")}
+            >
+              <Maximize2 size={13} />
+            </button>
+            <button
+              type="button"
+              className={`dock-btn dock-btn-sm ${state.danmaku_enabled ? "active-blue" : ""}`}
+              title={`弹幕开关 (${shortcutFor("toggle_danmaku")})`}
+              onClick={() => handleTrigger("toggle_danmaku")}
+            >
+              <MessageSquare size={13} />
+            </button>
+            <button
+              type="button"
+              className={`dock-btn dock-btn-sm ${state.fullscreen ? "active-blue" : ""}`}
+              title={`一键全屏播放 (${shortcutFor("toggle_fullscreen")})`}
+              onClick={() =>
+                invoke("cmd_set_fullscreen", { enabled: !state.fullscreen }).catch((err) =>
+                  showNotice("err", String(err))
+                )
+              }
+            >
+              <Maximize size={13} />
+            </button>
+          </div>
+        </div>
       </footer>
 
       {/* Animated Cupertino Episode Picker Popover */}

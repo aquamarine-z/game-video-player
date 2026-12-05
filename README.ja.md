@@ -53,9 +53,9 @@
 
 ## ダウンロード・ビルド
 
-[Releases](../../releases) から `v0.1.0` の Windows 用インストーラーを入手できます：
-- `Game Video Player_0.1.0_x64-setup.exe`（NSIS インストーラー）
-- `Game Video Player_0.1.0_x64_en-US.msi`（MSI インストーラー）
+[Releases](../../releases) から最新版（現在 `v0.1.1`）の Windows 用インストーラーを入手できます：
+- `Game Video Player_0.1.1_x64-setup.exe`（NSIS インストーラー）
+- `Game Video Player_0.1.1_x64_en-US.msi`（MSI インストーラー）
 
 ソースからビルドする場合（Windows 10/11、Node.js、`pnpm`、Rust、WebView2）：
 

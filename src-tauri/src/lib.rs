@@ -18,8 +18,8 @@ use window_ops::{
     delete_bookmark, disable_windows_dwm_border, emit_state, execute_action,
     export_all_settings_json, get_settings_json_string, handle_player_sync_message,
     jump_to_bookmark, navigate_player, raise_control_above_player, rename_bookmark,
-    save_current_progress_bookmark, select_episode, set_always_on_top, set_click_through,
-    set_decorations, set_fullscreen, set_language, set_opacity, set_player_size,
+    save_current_progress_bookmark, seek_to_position, select_episode, set_always_on_top,
+    set_click_through, set_decorations, set_fullscreen, set_language, set_opacity, set_player_size,
     set_player_visible, show_control_window, snap_player_corner, step_episode,
     sync_player_bounds_to_state, sync_player_drag_mode, unbind_bookmark, update_bookmark_progress,
     PlayerPlaybackInfo, CONTROL_LABEL, PLAYER_LABEL,
@@ -94,6 +94,11 @@ fn cmd_prev_episode(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn cmd_next_episode(app: AppHandle) -> Result<(), String> {
     step_episode(&app, 1)
+}
+
+#[tauri::command]
+fn cmd_seek_to(app: AppHandle, position: f64) -> Result<(), String> {
+    seek_to_position(&app, position)
 }
 
 #[tauri::command]
@@ -741,6 +746,7 @@ pub fn run() {
             cmd_select_episode,
             cmd_prev_episode,
             cmd_next_episode,
+            cmd_seek_to,
             cmd_save_bookmark,
             cmd_jump_bookmark,
             cmd_bind_bookmark,
