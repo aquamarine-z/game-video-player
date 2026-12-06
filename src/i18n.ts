@@ -33,6 +33,9 @@ export interface I18nStrings {
   rowClickThru: string;
   rowAlwaysTop: string;
   rowFrameless: string;
+  borderlessRadiusTitle: string;
+  borderlessFeatherTitle: string;
+  borderlessNeedFramelessHint: string;
   rowShowPlayer: string;
   hotkeyLabelPrefix: string;
   opacityTitle: string;
@@ -71,6 +74,7 @@ export interface I18nStrings {
   setExportTitle: string;
   setExportSub: string;
   setExportBtn: string;
+  setImportBtn: string;
   setCopyBtn: string;
   setInstanceTitle: string;
   setInstanceSub: string;
@@ -80,6 +84,7 @@ export interface I18nStrings {
   msgSavedBookmark: string;
   msgUpdatedBookmark: string;
   msgExportedOk: string;
+  msgImportedOk: string;
   msgCopiedJson: string;
   msgLangChanged: string;
   syncRowTitle: string;
@@ -159,6 +164,9 @@ const zh: I18nStrings = {
   rowClickThru: "鼠标穿透（不吸收点击）",
   rowAlwaysTop: "窗口置顶在顶部",
   rowFrameless: "无边框浮窗模式",
+  borderlessRadiusTitle: "无边框窗口圆角（0 ~ 48 px）",
+  borderlessFeatherTitle: "边缘羽化透明（0 ~ 64 px）",
+  borderlessNeedFramelessHint: "开启无边框后生效",
   rowShowPlayer: "显示播放器窗口",
   hotkeyLabelPrefix: "快捷键",
   opacityTitle: "浮窗不透明度（0% ~ 100%）",
@@ -194,9 +202,10 @@ const zh: I18nStrings = {
   hkRecRelease: "（松开完成）",
   setLangTitle: "界面语言 (I18N)",
   setLangSub: "支持中 / 英 / 日 / 韩四语切换",
-  setExportTitle: "配置备份导出",
-  setExportSub: "将全部设置、快捷键与书签导出为 JSON",
+  setExportTitle: "配置备份导出与导入",
+  setExportSub: "将全部设置（含窗口大小、圆角羽化）、快捷键与书签导出或导入 JSON",
   setExportBtn: "导出全部设置",
+  setImportBtn: "导入 JSON",
   setCopyBtn: "复制 JSON",
   setInstanceTitle: "单实例托盘驻留",
   setInstanceSub: "重复启动将自动呼出已有控制台",
@@ -206,6 +215,7 @@ const zh: I18nStrings = {
   msgSavedBookmark: "已保存当前播放进度",
   msgUpdatedBookmark: "已更新书签进度",
   msgExportedOk: "全部设置已导出：",
+  msgImportedOk: "已导入并应用全部设置：",
   msgCopiedJson: "设置 JSON 已复制",
   msgLangChanged: "语言已切换为简体中文",
   syncRowTitle: "GitHub 云端同步",
@@ -300,6 +310,9 @@ const en: I18nStrings = {
   rowClickThru: "Click-Through Mode",
   rowAlwaysTop: "Always On Top",
   rowFrameless: "Frameless Overlay",
+  borderlessRadiusTitle: "Corner Radius (0 ~ 48 px)",
+  borderlessFeatherTitle: "Edge Feathering (0 ~ 64 px)",
+  borderlessNeedFramelessHint: "Active when frameless",
   rowShowPlayer: "Show Player Win",
   hotkeyLabelPrefix: "Key",
   opacityTitle: "Opacity (0% ~ 100%)",
@@ -335,9 +348,10 @@ const en: I18nStrings = {
   hkRecRelease: " (release)",
   setLangTitle: "Language (I18N)",
   setLangSub: "Switch CN / EN / JP / KR",
-  setExportTitle: "Export Settings",
-  setExportSub: "Export settings, hotkeys & marks as JSON",
+  setExportTitle: "Export & Import Settings",
+  setExportSub: "Export or import all settings (incl. window size), hotkeys & marks as JSON",
   setExportBtn: "Export JSON",
+  setImportBtn: "Import JSON",
   setCopyBtn: "Copy JSON",
   setInstanceTitle: "Single Instance",
   setInstanceSub: "Relaunch brings up existing tray panel",
@@ -347,6 +361,7 @@ const en: I18nStrings = {
   msgSavedBookmark: "Saved play progress",
   msgUpdatedBookmark: "Updated bookmark pos",
   msgExportedOk: "Exported to: ",
+  msgImportedOk: "Imported & applied: ",
   msgCopiedJson: "Settings JSON copied",
   msgLangChanged: "Language set to English",
   syncRowTitle: "GitHub Cloud Sync",
@@ -441,6 +456,9 @@ const ja: I18nStrings = {
   rowClickThru: "マウス透過（クリック通過）",
   rowAlwaysTop: "最前面に固定表示",
   rowFrameless: "枠なし浮遊モード",
+  borderlessRadiusTitle: "ウィンドウ角丸（0 ~ 48 px）",
+  borderlessFeatherTitle: "エッジフェザー透過（0 ~ 64 px）",
+  borderlessNeedFramelessHint: "枠なしモードで有効",
   rowShowPlayer: "再生窓を表示する",
   hotkeyLabelPrefix: "キー",
   opacityTitle: "不透明度（0% ~ 100%）",
@@ -476,9 +494,10 @@ const ja: I18nStrings = {
   hkRecRelease: "（離して確定）",
   setLangTitle: "表示言語 (I18N)",
   setLangSub: "中・英・日・韓の4言語に対応",
-  setExportTitle: "設定データの書き出し",
-  setExportSub: "全設定・キー・しおりをJSON出力",
+  setExportTitle: "設定データの書き出し・読み込み",
+  setExportSub: "全設定（窓サイズ含む）・キー・しおりをJSON出力/取込",
   setExportBtn: "JSON 書き出し",
+  setImportBtn: "JSON 読み込み",
   setCopyBtn: "JSON コピー",
   setInstanceTitle: "単一起動とトレイ常駐",
   setInstanceSub: "再起動時は既存ウィンドウを表示",
@@ -488,6 +507,7 @@ const ja: I18nStrings = {
   msgSavedBookmark: "再生位置を保存しました",
   msgUpdatedBookmark: "しおりを更新しました",
   msgExportedOk: "書き出し完了：",
+  msgImportedOk: "読み込み適用完了：",
   msgCopiedJson: "JSONをコピーしました",
   msgLangChanged: "日本語に切り替えました",
   syncRowTitle: "GitHub 同期設定",
@@ -582,6 +602,9 @@ const ko: I18nStrings = {
   rowClickThru: "마우스 투과 (클릭 통과)",
   rowAlwaysTop: "항상 위에 고정",
   rowFrameless: "테두리 없는 창 모드",
+  borderlessRadiusTitle: "창 모서리 둥글기 (0 ~ 48 px)",
+  borderlessFeatherTitle: "가장자리 페더 투명 (0 ~ 64 px)",
+  borderlessNeedFramelessHint: "테두리 없음에서 적용",
   rowShowPlayer: "플레이어 창 표시",
   hotkeyLabelPrefix: "단축키",
   opacityTitle: "창 불투명도 (0% ~ 100%)",
@@ -617,9 +640,10 @@ const ko: I18nStrings = {
   hkRecRelease: " (떼면 확정)",
   setLangTitle: "표시 언어 (I18N)",
   setLangSub: "중/영/일/한 4개 언어 전환",
-  setExportTitle: "설정 백업 내보내기",
-  setExportSub: "전체 설정·단축키·북마크를 JSON 저장",
+  setExportTitle: "설정 백업 내보내기 및 가져오기",
+  setExportSub: "전체 설정(창 크기 포함)·단축키·북마크를 JSON 저장/불러오기",
   setExportBtn: "JSON 내보내기",
+  setImportBtn: "JSON 가져오기",
   setCopyBtn: "JSON 복사",
   setInstanceTitle: "단일 실행 · 트레이",
   setInstanceSub: "재실행 시 기존 창을 트레이에서 열기",
@@ -629,6 +653,7 @@ const ko: I18nStrings = {
   msgSavedBookmark: "현재 재생 위치 저장됨",
   msgUpdatedBookmark: "북마크 위치 갱신됨",
   msgExportedOk: "내보내기 완료: ",
+  msgImportedOk: "가져와 적용됨: ",
   msgCopiedJson: "설정 JSON 복사됨",
   msgLangChanged: "한국어로 변경되었습니다",
   syncRowTitle: "GitHub 클라우드 동기화",

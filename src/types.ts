@@ -95,6 +95,8 @@ export interface AppStateSnapshot {
   always_on_top: boolean;
   click_through: boolean;
   decorations: boolean;
+  borderless_radius: number;
+  borderless_feather: number;
   fullscreen: boolean;
   opacity: number;
   player_visible: boolean;

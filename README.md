@@ -59,9 +59,9 @@
 ## 安装与使用
 
 ### 1. 直接下载安装包
-前往本仓库的 [Releases](../../releases) 页面下载最新版（当前 `v0.1.1`）安装包：
-- `Game Video Player_0.1.1_x64-setup.exe`（NSIS 安装包，推荐）
-- `Game Video Player_0.1.1_x64_en-US.msi`（Windows Installer 包）
+前往本仓库的 [Releases](../../releases) 页面下载最新版（当前 `v0.1.2`）安装包：
+- `Game Video Player_0.1.2_x64-setup.exe`（NSIS 安装包，推荐）
+- `Game Video Player_0.1.2_x64_en-US.msi`（Windows Installer 包）
 
 ### 2. 本地从源码构建
 

@@ -53,9 +53,9 @@
 
 ## 다운로드 및 빌드
 
-[Releases](../../releases) 페이지에서 최신 버전(현재 `v0.1.1`) Windows 설치 파일을 내려받을 수 있습니다:
-- `Game Video Player_0.1.1_x64-setup.exe` (NSIS 설치 파일)
-- `Game Video Player_0.1.1_x64_en-US.msi` (MSI 설치 파일)
+[Releases](../../releases) 페이지에서 최신 버전(현재 `v0.1.2`) Windows 설치 파일을 내려받을 수 있습니다:
+- `Game Video Player_0.1.2_x64-setup.exe` (NSIS 설치 파일)
+- `Game Video Player_0.1.2_x64_en-US.msi` (MSI 설치 파일)
 
 직접 빌드할 경우(Windows 10/11, Node.js, `pnpm`, Rust, WebView2 필요):
 

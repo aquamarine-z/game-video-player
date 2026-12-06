@@ -43,8 +43,10 @@ import {
   SkipBack,
   SkipForward,
   Sliders,
+  Sparkles,
   Sun,
   Trash2,
+  Upload,
   Volume1,
   Volume2,
   VolumeX,
@@ -137,6 +139,7 @@ export default function App() {
   const [savingShortcuts, setSavingShortcuts] = useState(false);
   const [busyBookmark, setBusyBookmark] = useState(false);
   const [exportingJson, setExportingJson] = useState(false);
+  const [importingJson, setImportingJson] = useState(false);
   const [settingsSubPage, setSettingsSubPage] = useState<"main" | "sync" | "shortcuts">("main");
   const [githubTokenInput, setGithubTokenInput] = useState("");
   const [clientIdInput, setClientIdInput] = useState("Ov23liOaxFUwgsJDlgyN");
@@ -329,6 +332,38 @@ export default function App() {
     const ratio = (clientX - rect.left) / rect.width;
     const pct = Math.round(Math.max(0, Math.min(1, ratio)) * 100);
     handleOpacityChange(pct / 100);
+  };
+
+  const handleBorderlessRadiusChange = async (radius: number) => {
+    const clamped = Math.max(0, Math.min(48, Math.round(radius)));
+    setState((prev) => (prev ? { ...prev, borderless_radius: clamped } : prev));
+    try {
+      await invoke("cmd_set_borderless_radius", { radius: clamped });
+    } catch (err) {
+      showNotice("err", String(err));
+    }
+  };
+
+  const updateRadiusFromPointer = (clientX: number, rect: DOMRect) => {
+    const ratio = (clientX - rect.left) / rect.width;
+    const val = Math.round(Math.max(0, Math.min(1, ratio)) * 48);
+    handleBorderlessRadiusChange(val);
+  };
+
+  const handleBorderlessFeatherChange = async (feather: number) => {
+    const clamped = Math.max(0, Math.min(64, Math.round(feather)));
+    setState((prev) => (prev ? { ...prev, borderless_feather: clamped } : prev));
+    try {
+      await invoke("cmd_set_borderless_feather", { feather: clamped });
+    } catch (err) {
+      showNotice("err", String(err));
+    }
+  };
+
+  const updateFeatherFromPointer = (clientX: number, rect: DOMRect) => {
+    const ratio = (clientX - rect.left) / rect.width;
+    const val = Math.round(Math.max(0, Math.min(1, ratio)) * 64);
+    handleBorderlessFeatherChange(val);
   };
 
   const handleTrigger = async (action: ShortcutAction) => {
@@ -552,6 +587,22 @@ export default function App() {
       showNotice("err", String(err));
     } finally {
       setExportingJson(false);
+    }
+  };
+
+  const handleImportSettingsJson = async () => {
+    setImportingJson(true);
+    try {
+      const loadedPath = await invoke<string | null>("cmd_import_settings_json");
+      if (loadedPath) {
+        const snap = await invoke<AppStateSnapshot>("get_app_state");
+        syncFromSnapshot(snap, true);
+        showNotice("ok", `${t.msgImportedOk}${loadedPath}`);
+      }
+    } catch (err) {
+      showNotice("err", String(err));
+    } finally {
+      setImportingJson(false);
     }
   };
 
@@ -998,6 +1049,115 @@ export default function App() {
                 <span className={`ios-switch blue ${!state.decorations ? "on" : ""}`}>
                   <span className="ios-thumb" />
                 </span>
+              </div>
+
+              <div className={`borderless-subpanel ${state.decorations ? "is-inactive" : ""}`}>
+                <div className="borderless-control-block">
+                  <div className="slider-head">
+                    <span className="borderless-label-row">
+                      <span>{t.borderlessRadiusTitle}</span>
+                      {state.decorations && (
+                        <span className="borderless-inactive-hint">
+                          {t.borderlessNeedFramelessHint}
+                        </span>
+                      )}
+                    </span>
+                    <strong>{state.borderless_radius}px</strong>
+                  </div>
+                  <div
+                    className="apple-pill-slider compact"
+                    role="slider"
+                    aria-label={t.borderlessRadiusTitle}
+                    aria-valuemin={0}
+                    aria-valuemax={48}
+                    aria-valuenow={state.borderless_radius}
+                    onPointerDown={(e) => {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      updateRadiusFromPointer(
+                        e.clientX,
+                        e.currentTarget.getBoundingClientRect()
+                      );
+                    }}
+                    onPointerMove={(e) => {
+                      if (e.buttons !== 1) return;
+                      updateRadiusFromPointer(
+                        e.clientX,
+                        e.currentTarget.getBoundingClientRect()
+                      );
+                    }}
+                  >
+                    <div
+                      className="apple-pill-fill"
+                      style={{ width: `${Math.round((state.borderless_radius / 48) * 100)}%` }}
+                    />
+                    <span className="apple-pill-icon">
+                      <Frame size={13} />
+                    </span>
+                    <span className="apple-pill-value">{state.borderless_radius}px</span>
+                  </div>
+                  <div className="chip-row">
+                    {[0, 8, 12, 20, 32, 48].map((px) => (
+                      <button
+                        key={px}
+                        type="button"
+                        className={`ios-chip ${state.borderless_radius === px ? "active-blue" : ""}`}
+                        onClick={() => handleBorderlessRadiusChange(px)}
+                      >
+                        {px}px
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="borderless-control-block">
+                  <div className="slider-head">
+                    <span>{t.borderlessFeatherTitle}</span>
+                    <strong>{state.borderless_feather}px</strong>
+                  </div>
+                  <div
+                    className="apple-pill-slider compact"
+                    role="slider"
+                    aria-label={t.borderlessFeatherTitle}
+                    aria-valuemin={0}
+                    aria-valuemax={64}
+                    aria-valuenow={state.borderless_feather}
+                    onPointerDown={(e) => {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      updateFeatherFromPointer(
+                        e.clientX,
+                        e.currentTarget.getBoundingClientRect()
+                      );
+                    }}
+                    onPointerMove={(e) => {
+                      if (e.buttons !== 1) return;
+                      updateFeatherFromPointer(
+                        e.clientX,
+                        e.currentTarget.getBoundingClientRect()
+                      );
+                    }}
+                  >
+                    <div
+                      className="apple-pill-fill"
+                      style={{ width: `${Math.round((state.borderless_feather / 64) * 100)}%` }}
+                    />
+                    <span className="apple-pill-icon">
+                      <Sparkles size={13} />
+                    </span>
+                    <span className="apple-pill-value">{state.borderless_feather}px</span>
+                  </div>
+                  <div className="chip-row">
+                    {[0, 8, 12, 20, 24, 40, 64].map((px) => (
+                      <button
+                        key={px}
+                        type="button"
+                        className={`ios-chip ${state.borderless_feather === px ? "active-blue" : ""}`}
+                        onClick={() => handleBorderlessFeatherChange(px)}
+                      >
+                        {px}px
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
 
               <div
@@ -1535,11 +1695,20 @@ export default function App() {
                 <button
                   type="button"
                   className="ios-btn-primary"
-                  disabled={exportingJson}
+                  disabled={exportingJson || importingJson}
                   onClick={handleExportSettingsJson}
                 >
                   <Download size={14} />
                   <span>{t.setExportBtn}</span>
+                </button>
+                <button
+                  type="button"
+                  className="ios-btn-primary pink"
+                  disabled={exportingJson || importingJson}
+                  onClick={handleImportSettingsJson}
+                >
+                  <Upload size={14} />
+                  <span>{t.setImportBtn}</span>
                 </button>
                 <button
                   type="button"

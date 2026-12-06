@@ -14,15 +14,17 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use window_ops::{
-    apply_pending_restore_if_matching, apply_windows_opacity, capture_and_persist_last_state,
-    delete_bookmark, disable_windows_dwm_border, emit_state, execute_action,
-    export_all_settings_json, get_settings_json_string, handle_player_sync_message,
-    jump_to_bookmark, navigate_player, raise_control_above_player, rename_bookmark,
-    save_current_progress_bookmark, seek_to_position, select_episode, set_always_on_top,
+    apply_pending_restore_if_matching, apply_player_borderless_effects,
+    capture_and_persist_last_state, clamp_position_to_monitors, delete_bookmark,
+    disable_windows_dwm_border, emit_state, execute_action, export_all_settings_json,
+    get_settings_json_string, handle_player_sync_message, import_all_settings_json,
+    jump_to_bookmark, navigate_player, now_unix_ms, raise_control_above_player, rename_bookmark,
+    save_current_progress_bookmark, schedule_debounced_bounds_sync, seek_to_position,
+    select_episode, set_always_on_top, set_borderless_feather, set_borderless_radius,
     set_click_through, set_decorations, set_fullscreen, set_language, set_opacity, set_player_size,
     set_player_visible, show_control_window, snap_player_corner, step_episode,
-    sync_player_bounds_to_state, sync_player_drag_mode, unbind_bookmark, update_bookmark_progress,
-    PlayerPlaybackInfo, CONTROL_LABEL, PLAYER_LABEL,
+    sync_control_bounds_to_state, sync_player_bounds_to_state, sync_player_drag_mode,
+    unbind_bookmark, update_bookmark_progress, PlayerPlaybackInfo, CONTROL_LABEL, PLAYER_LABEL,
 };
 
 #[tauri::command]
@@ -44,6 +46,16 @@ fn cmd_set_click_through(app: AppHandle, enabled: bool) -> Result<(), String> {
 #[tauri::command]
 fn cmd_set_decorations(app: AppHandle, enabled: bool) -> Result<(), String> {
     set_decorations(&app, enabled)
+}
+
+#[tauri::command]
+fn cmd_set_borderless_radius(app: AppHandle, radius: u32) -> Result<(), String> {
+    set_borderless_radius(&app, radius)
+}
+
+#[tauri::command]
+fn cmd_set_borderless_feather(app: AppHandle, feather: u32) -> Result<(), String> {
+    set_borderless_feather(&app, feather)
 }
 
 #[tauri::command]
@@ -205,6 +217,11 @@ fn cmd_set_language(app: AppHandle, language: String) -> Result<(), String> {
 #[tauri::command]
 async fn cmd_export_settings_json(app: AppHandle) -> Result<Option<String>, String> {
     export_all_settings_json(&app).await
+}
+
+#[tauri::command]
+async fn cmd_import_settings_json(app: AppHandle) -> Result<Option<String>, String> {
+    import_all_settings_json(&app).await
 }
 
 #[tauri::command]
@@ -399,7 +416,6 @@ fn create_player_window(app: &AppHandle) -> tauri::Result<()> {
         last_url,
         always_on_top,
         decorations,
-        opacity,
         saved_x,
         saved_y,
         saved_w,
@@ -411,7 +427,6 @@ fn create_player_window(app: &AppHandle) -> tauri::Result<()> {
             guard.config.last_url.clone(),
             guard.config.always_on_top,
             guard.config.decorations,
-            guard.config.opacity,
             guard.config.player_x,
             guard.config.player_y,
             guard.config.player_width,
@@ -433,6 +448,7 @@ fn create_player_window(app: &AppHandle) -> tauri::Result<()> {
         .always_on_top(always_on_top)
         .decorations(decorations)
         .shadow(decorations)
+        .transparent(true)
         .incognito(false)
         .initialization_script(player_js::PLAYER_INIT_SCRIPT)
         .on_new_window(move |target_url, _features| {
@@ -442,18 +458,47 @@ fn create_player_window(app: &AppHandle) -> tauri::Result<()> {
             NewWindowResponse::Deny
         })
         .on_navigation(move |nav_url| {
-            let state = app_for_url.state::<AppState>();
-            {
-                let mut guard = state.0.lock().unwrap();
-                guard.current_url = nav_url.to_string();
-                guard.config.last_url = nav_url.to_string();
+            let url_str = nav_url.to_string();
+            if url_str != "about:blank" {
+                let now_ms = now_unix_ms();
+                let state = app_for_url.state::<AppState>();
+                let should_emit = {
+                    let mut guard = state.0.lock().unwrap();
+                    let guarded = guard.startup_pull_pending
+                        || guard
+                            .pending_restore
+                            .as_ref()
+                            .is_some_and(|p| now_ms < p.expires_at_ms)
+                        || now_ms < guard.restore_guard_until_ms;
+                    if !guarded {
+                        guard.current_url = url_str.clone();
+                        guard.config.last_url = url_str;
+                        guard.player_page_loaded = false;
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if should_emit {
+                    emit_state(&app_for_url);
+                }
             }
-            emit_state(&app_for_url);
             true
         })
-        .on_page_load(move |_window, payload| {
-            if payload.event() == PageLoadEvent::Finished {
+        .on_page_load(move |_window, payload| match payload.event() {
+            PageLoadEvent::Started => {
+                let state = app_for_load.state::<AppState>();
+                let mut guard = state.0.lock().unwrap();
+                guard.player_page_loaded = false;
+            }
+            PageLoadEvent::Finished => {
+                {
+                    let state = app_for_load.state::<AppState>();
+                    let mut guard = state.0.lock().unwrap();
+                    guard.player_page_loaded = true;
+                }
                 sync_player_drag_mode(&app_for_load);
+                apply_player_borderless_effects(&app_for_load);
                 apply_pending_restore_if_matching(&app_for_load, payload.url().as_str());
             }
         });
@@ -476,16 +521,22 @@ fn create_player_window(app: &AppHandle) -> tauri::Result<()> {
     }
 
     if let (Some(x), Some(y)) = (saved_x, saved_y) {
-        if x >= -100 && y >= -100 {
-            let _ = player.set_position(tauri::PhysicalPosition::new(x, y));
+        if let Some((cx, cy)) = clamp_position_to_monitors(
+            &player,
+            x,
+            y,
+            saved_w.unwrap_or(960),
+            saved_h.unwrap_or(580),
+        ) {
+            let _ = player.set_position(tauri::PhysicalPosition::new(cx, cy));
         }
     }
 
-    apply_windows_opacity(&player, opacity, false);
     if !decorations {
         disable_windows_dwm_border(&player);
     }
     attach_player_message_handler(&player, app);
+    apply_player_borderless_effects(app);
     Ok(())
 }
 
@@ -685,11 +736,33 @@ pub fn run() {
         .setup(move |app| {
             let handle = app.handle().clone();
             let loaded_config = load_config(&handle);
+            let control_bounds = (
+                loaded_config.control_x,
+                loaded_config.control_y,
+                loaded_config.control_width,
+                loaded_config.control_height,
+            );
             let loaded_sync = github_sync::load_sync_config(&handle);
             app.manage(AppState::new(loaded_config, loaded_sync));
 
             if let Some(control) = handle.get_webview_window(CONTROL_LABEL) {
                 disable_windows_dwm_border(&control);
+                if let (Some(w), Some(h)) = (control_bounds.2, control_bounds.3) {
+                    if w >= 540 && h >= 580 {
+                        let _ = control.set_size(tauri::PhysicalSize::new(w, h));
+                    }
+                }
+                if let (Some(x), Some(y)) = (control_bounds.0, control_bounds.1) {
+                    if let Some((cx, cy)) = clamp_position_to_monitors(
+                        &control,
+                        x,
+                        y,
+                        control_bounds.2.unwrap_or(600),
+                        control_bounds.3.unwrap_or(780),
+                    ) {
+                        let _ = control.set_position(tauri::PhysicalPosition::new(cx, cy));
+                    }
+                }
             }
 
             create_player_window(&handle)?;
@@ -707,7 +780,28 @@ pub fn run() {
         })
         .on_window_event(|window, event| match event {
             WindowEvent::Moved(_) | WindowEvent::Resized(_) if window.label() == PLAYER_LABEL => {
-                sync_player_bounds_to_state(window.app_handle());
+                if sync_player_bounds_to_state(window.app_handle()) {
+                    schedule_debounced_bounds_sync(window.app_handle());
+                }
+                if matches!(event, WindowEvent::Resized(_)) {
+                    let app = window.app_handle();
+                    let refresh_rgn = {
+                        let state = app.state::<AppState>();
+                        let guard = state.0.lock().unwrap();
+                        guard.click_through
+                            && !guard.config.decorations
+                            && !guard.fullscreen
+                            && guard.config.borderless_radius > 0
+                    };
+                    if refresh_rgn {
+                        apply_player_borderless_effects(app);
+                    }
+                }
+            }
+            WindowEvent::Moved(_) | WindowEvent::Resized(_) if window.label() == CONTROL_LABEL => {
+                if sync_control_bounds_to_state(window.app_handle()) {
+                    schedule_debounced_bounds_sync(window.app_handle());
+                }
             }
             WindowEvent::Focused(true) if window.label() == PLAYER_LABEL => {
                 raise_control_above_player(window.app_handle());
@@ -736,6 +830,8 @@ pub fn run() {
             cmd_set_always_on_top,
             cmd_set_click_through,
             cmd_set_decorations,
+            cmd_set_borderless_radius,
+            cmd_set_borderless_feather,
             cmd_set_fullscreen,
             cmd_set_opacity,
             cmd_set_player_visible,
@@ -760,6 +856,7 @@ pub fn run() {
             cmd_reset_shortcuts,
             cmd_set_language,
             cmd_export_settings_json,
+            cmd_import_settings_json,
             cmd_get_settings_json,
             cmd_github_login,
             cmd_github_resolve_first_sync,

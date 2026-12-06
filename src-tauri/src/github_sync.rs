@@ -1,9 +1,12 @@
 use crate::config::{save_config_async, AppConfig};
+use crate::player_js;
 use crate::shortcuts;
-use crate::state::AppState;
+use crate::state::{format_time, AppState, EpisodeListState, PendingRestore};
 use crate::window_ops::{
-    apply_windows_opacity, disable_windows_dwm_border, emit_state, get_player,
-    show_control_window, sync_player_drag_mode,
+    apply_player_borderless_effects, clamp_position_to_monitors,
+    disable_windows_dwm_border, emit_state, eval_player, get_control, get_player, now_unix_ms,
+    restore_windows_dwm_border, show_control_window, sync_control_bounds_to_state,
+    sync_player_bounds_to_state, sync_player_drag_mode, urls_match_for_restore,
 };
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -620,45 +623,172 @@ async fn put_cloud_settings_json(
     Err(extract_gh_error(status, &resp_body))
 }
 
-/// Apply downloaded cloud config silently to local state, window flags, shortcuts, and disk
-/// without interrupting or reloading the currently playing video page.
+/// Apply downloaded cloud config silently to local state, window flags, bounds,
+/// borderless styling, shortcuts, and disk, then update the player WebView cleanly
+/// with sync guards so the old page cannot overwrite cloud state before reloading.
 pub fn apply_cloud_config_silently(app: &AppHandle, cloud_cfg: AppConfig) {
-    let (always_on_top, decorations, opacity, shortcuts_map) = {
+    let now_ms = now_unix_ms();
+    let (
+        always_on_top,
+        decorations,
+        _opacity,
+        shortcuts_map,
+        player_x,
+        player_y,
+        player_w,
+        player_h,
+        control_x,
+        control_y,
+        control_w,
+        control_h,
+        target_url,
+        restore_pos,
+        restore_vol,
+        restore_muted,
+        same_page,
+        was_loaded,
+        cfg_copy,
+    ) = {
         let state = app.state::<AppState>();
         let mut guard = state.0.lock().unwrap();
+        let prev_url = guard.current_url.clone();
+        let was_loaded = guard.player_page_loaded;
+
         let mut merged = cloud_cfg;
         merged.ensure_all_actions();
-        let aot = merged.always_on_top;
-        let dec = merged.decorations;
-        let op = merged.opacity;
-        let sc = merged.shortcuts.clone();
-        guard.config = merged;
-        (aot, dec, op, sc)
+
+        let target_url = merged.last_url.clone();
+        let same_page = urls_match_for_restore(&prev_url, &target_url);
+
+        guard.config = merged.clone();
+        guard.current_url = target_url.clone();
+        if !same_page {
+            guard.episodes = EpisodeListState::default();
+            guard.player_page_loaded = false;
+        }
+
+        guard.restore_guard_until_ms =
+            now_ms + if same_page && was_loaded { 3000 } else { 8000 };
+
+        if !same_page || !was_loaded {
+            let toast = if merged.last_position > 1.5 {
+                format!("☁️ 已同步云端进度 {}", format_time(merged.last_position))
+            } else {
+                "☁️ 已同步云端页面与设置".to_string()
+            };
+            guard.pending_restore = Some(PendingRestore {
+                url: target_url.clone(),
+                position: merged.last_position,
+                volume: merged.volume,
+                muted: merged.muted,
+                toast,
+                expires_at_ms: now_ms + 20_000,
+            });
+        } else {
+            guard.pending_restore = None;
+        }
+
+        (
+            merged.always_on_top,
+            merged.decorations,
+            merged.opacity,
+            merged.shortcuts.clone(),
+            merged.player_x,
+            merged.player_y,
+            merged.player_width,
+            merged.player_height,
+            merged.control_x,
+            merged.control_y,
+            merged.control_width,
+            merged.control_height,
+            target_url,
+            merged.last_position,
+            merged.volume,
+            merged.muted,
+            same_page,
+            was_loaded,
+            merged,
+        )
     };
+
+    // Immediately suppress JS sync on the old page before navigation/restore begins.
+    eval_player(
+        app,
+        "(() => { window.__GVP_SUPPRESS_SYNC_UNTIL__ = Date.now() + 8000; })();",
+    );
 
     if let Some(player) = get_player(app) {
         let _ = player.set_always_on_top(always_on_top);
         let _ = player.set_decorations(decorations);
         let _ = player.set_shadow(decorations);
-        if !decorations {
+        if decorations {
+            restore_windows_dwm_border(&player);
+        } else {
             disable_windows_dwm_border(&player);
         }
-        let click_through = {
-            let state = app.state::<AppState>();
-            let guard = state.0.lock().unwrap();
-            guard.click_through
-        };
-        apply_windows_opacity(&player, opacity, click_through);
+
+        if !player.is_fullscreen().unwrap_or(false) {
+            if let (Some(w), Some(h)) = (player_w, player_h) {
+                if w >= 320 && h >= 200 {
+                    let _ = player.set_size(tauri::PhysicalSize::new(w, h));
+                }
+            }
+            if let (Some(x), Some(y)) = (player_x, player_y) {
+                if let Some((cx, cy)) = clamp_position_to_monitors(
+                    &player,
+                    x,
+                    y,
+                    player_w.unwrap_or(960),
+                    player_h.unwrap_or(580),
+                ) {
+                    let _ = player.set_position(tauri::PhysicalPosition::new(cx, cy));
+                }
+            }
+        }
+
         sync_player_drag_mode(app);
+        apply_player_borderless_effects(app);
+
+        if !same_page {
+            if let Ok(parsed) = target_url.parse::<tauri::Url>() {
+                let _ = player.navigate(parsed);
+            }
+        } else if was_loaded {
+            let toast = if restore_pos > 1.5 {
+                format!("☁️ 已同步云端进度 {}", format_time(restore_pos))
+            } else {
+                "☁️ 已同步云端设置".to_string()
+            };
+            let script = player_js::restore_playback_script(
+                restore_pos,
+                restore_vol,
+                restore_muted,
+                &toast,
+            );
+            eval_player(app, &script);
+        }
+    }
+
+    if let Some(control) = get_control(app) {
+        if let (Some(w), Some(h)) = (control_w, control_h) {
+            if w >= 540 && h >= 580 {
+                let _ = control.set_size(tauri::PhysicalSize::new(w, h));
+            }
+        }
+        if let (Some(x), Some(y)) = (control_x, control_y) {
+            if let Some((cx, cy)) = clamp_position_to_monitors(
+                &control,
+                x,
+                y,
+                control_w.unwrap_or(600),
+                control_h.unwrap_or(780),
+            ) {
+                let _ = control.set_position(tauri::PhysicalPosition::new(cx, cy));
+            }
+        }
     }
 
     let _ = shortcuts::apply_shortcuts(app, shortcuts_map, false);
-
-    let cfg_copy = {
-        let state = app.state::<AppState>();
-        let guard = state.0.lock().unwrap();
-        guard.config.clone()
-    };
     save_config_async(app, cfg_copy);
     emit_state(app);
 }
@@ -758,6 +888,8 @@ pub async fn github_login(app: &AppHandle, raw_token: String) -> Result<(), Stri
     }
 
     // Cloud file does not exist yet: create `game-viedo-player/settings.json` with local config
+    sync_player_bounds_to_state(app);
+    sync_control_bounds_to_state(app);
     let (local_cfg, preserved_client_id) = {
         let state = app.state::<AppState>();
         let guard = state.0.lock().unwrap();
@@ -856,6 +988,8 @@ pub async fn github_resolve_first_sync(app: &AppHandle, strategy: &str) -> Resul
             Ok(())
         }
         "use_local" => {
+            sync_player_bounds_to_state(app);
+            sync_control_bounds_to_state(app);
             let local_cfg = {
                 let state = app.state::<AppState>();
                 let guard = state.0.lock().unwrap();
@@ -1016,6 +1150,11 @@ async fn github_upload_internal(
     use_staged_file: bool,
 ) -> Result<(), String> {
     let _upload_guard = UPLOAD_MUTEX.lock().await;
+
+    if !use_staged_file {
+        sync_player_bounds_to_state(app);
+        sync_control_bounds_to_state(app);
+    }
 
     let (
         logged_in,
@@ -1201,6 +1340,15 @@ pub fn spawn_startup_github_pull(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_millis(700)).await;
         let _ = github_pull_silently(&app, false).await;
+        {
+            let state = app.state::<AppState>();
+            let mut guard = state.0.lock().unwrap();
+            guard.startup_pull_pending = false;
+        }
+        crate::window_ops::eval_player(
+            &app,
+            "if (window.__gvpEmitSyncNow) window.__gvpEmitSyncNow();",
+        );
     });
 }
 

@@ -28,14 +28,14 @@ pub struct PlayerPlaybackInfo {
     pub episodes: Option<EpisodeListState>,
 }
 
-fn now_unix_secs() -> u64 {
+pub fn now_unix_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
 }
 
-fn now_unix_ms() -> u64 {
+pub fn now_unix_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -204,6 +204,181 @@ pub fn disable_windows_dwm_border(window: &WebviewWindow) {
 #[cfg(not(target_os = "windows"))]
 pub fn disable_windows_dwm_border(_window: &WebviewWindow) {}
 
+#[cfg(target_os = "windows")]
+pub fn restore_windows_dwm_border(window: &WebviewWindow) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT,
+    };
+    if let Ok(raw_hwnd) = window.hwnd() {
+        let hwnd = HWND(raw_hwnd.0);
+        unsafe {
+            let color_default = DWMWA_COLOR_DEFAULT;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR,
+                &color_default as *const u32 as *const _,
+                std::mem::size_of::<u32>() as u32,
+            );
+            let corner = DWMWCP_DEFAULT;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &corner as *const _ as *const _,
+                std::mem::size_of_val(&corner) as u32,
+            );
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn restore_windows_dwm_border(_window: &WebviewWindow) {}
+
+#[cfg(target_os = "windows")]
+pub fn apply_windows_borderless_transparency(window: &WebviewWindow, enabled: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2Controller2, COREWEBVIEW2_COLOR,
+    };
+    use windows::core::Interface;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{
+        DwmEnableBlurBehindWindow, DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND,
+    };
+    use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject};
+
+    if enabled {
+        if let Ok(raw_hwnd) = window.hwnd() {
+            let hwnd = HWND(raw_hwnd.0);
+            unsafe {
+                let region = CreateRectRgn(0, 0, -1, -1);
+                let bb = DWM_BLURBEHIND {
+                    dwFlags: DWM_BB_ENABLE | DWM_BB_BLURREGION,
+                    fEnable: true.into(),
+                    hRgnBlur: region,
+                    fTransitionOnMaximized: false.into(),
+                };
+                let _ = DwmEnableBlurBehindWindow(hwnd, &bb);
+                let _ = DeleteObject(region.into());
+            }
+        }
+    }
+
+    let _ = window.with_webview(move |wv| unsafe {
+        if let Ok(ctrl2) = wv.controller().cast::<ICoreWebView2Controller2>() {
+            let color = if enabled {
+                COREWEBVIEW2_COLOR {
+                    R: 0,
+                    G: 0,
+                    B: 0,
+                    A: 0,
+                }
+            } else {
+                COREWEBVIEW2_COLOR {
+                    R: 15,
+                    G: 15,
+                    B: 20,
+                    A: 255,
+                }
+            };
+            let _ = ctrl2.SetDefaultBackgroundColor(color);
+        }
+    });
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn apply_windows_borderless_transparency(_window: &WebviewWindow, _enabled: bool) {}
+
+#[cfg(target_os = "windows")]
+pub fn apply_windows_round_region(window: &WebviewWindow, radius_logical: u32) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+
+    let Ok(raw_hwnd) = window.hwnd() else {
+        return;
+    };
+    let Ok(size) = window.outer_size() else {
+        return;
+    };
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let d = ((radius_logical as f64) * scale * 2.0).round() as i32;
+    let hwnd = HWND(raw_hwnd.0);
+    unsafe {
+        if d > 0 && size.width > 0 && size.height > 0 {
+            let rgn = CreateRoundRectRgn(0, 0, size.width as i32 + 1, size.height as i32 + 1, d, d);
+            let _ = SetWindowRgn(hwnd, Some(rgn), true);
+        } else {
+            let _ = SetWindowRgn(hwnd, None, true);
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn apply_windows_round_region(_window: &WebviewWindow, _radius_logical: u32) {}
+
+#[cfg(target_os = "windows")]
+pub fn clear_windows_region(window: &WebviewWindow) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::SetWindowRgn;
+
+    if let Ok(raw_hwnd) = window.hwnd() {
+        unsafe {
+            let _ = SetWindowRgn(HWND(raw_hwnd.0), None, true);
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn clear_windows_region(_window: &WebviewWindow) {}
+
+pub fn apply_player_borderless_effects(app: &AppHandle) {
+    let (decorations, fullscreen, radius, feather, opacity, click_through) = {
+        let state = app.state::<AppState>();
+        let guard = state.0.lock().unwrap();
+        (
+            guard.config.decorations,
+            guard.fullscreen,
+            guard.config.borderless_radius,
+            guard.config.borderless_feather,
+            guard.config.opacity,
+            guard.click_through,
+        )
+    };
+    let is_borderless = !decorations && !fullscreen;
+    let effective_radius = if is_borderless { radius } else { 0 };
+    let effective_feather = if is_borderless { feather } else { 0 };
+    let borderless_transparent = effective_radius > 0 || effective_feather > 0;
+    let use_css_opacity = borderless_transparent && !click_through;
+
+    if let Some(player) = get_player(app) {
+        if use_css_opacity {
+            // WS_EX_LAYERED + SetLayeredWindowAttributes(LWA_ALPHA) disables DWM per-pixel alpha
+            // compositing, turning transparent corners/feathered edges white. Remove WS_EX_LAYERED
+            // and apply opacity via CSS on <html> so per-pixel alpha works cleanly.
+            apply_windows_opacity(&player, 1.0, false);
+            clear_windows_region(&player);
+            apply_windows_borderless_transparency(&player, true);
+        } else {
+            apply_windows_borderless_transparency(&player, false);
+            apply_windows_opacity(&player, opacity, click_through);
+            if click_through && effective_radius > 0 {
+                apply_windows_round_region(&player, effective_radius);
+            } else {
+                clear_windows_region(&player);
+            }
+        }
+    }
+
+    if use_css_opacity {
+        eval_player(
+            app,
+            &player_js::set_borderless_style_script(effective_radius, effective_feather, opacity),
+        );
+    } else {
+        eval_player(app, &player_js::set_borderless_style_script(0, 0, 1.0));
+    }
+}
+
 /// Ensure the control panel stays above the player window (even when player is fullscreen/topmost)
 /// without stealing keyboard/mouse focus unless explicitly activated.
 pub fn raise_control_above_player(app: &AppHandle) {
@@ -263,17 +438,10 @@ pub fn set_always_on_top(app: &AppHandle, enabled: bool) -> Result<(), String> {
 }
 
 pub fn set_click_through(app: &AppHandle, enabled: bool) -> Result<(), String> {
-    let opacity = {
-        let state = app.state::<AppState>();
-        let guard = state.0.lock().unwrap();
-        guard.config.opacity
-    };
-
     if let Some(player) = get_player(app) {
         player
             .set_ignore_cursor_events(enabled)
             .map_err(|e| format!("设置鼠标穿透失败: {e}"))?;
-        apply_windows_opacity(&player, opacity, enabled);
     }
 
     let toggle_key = {
@@ -300,6 +468,7 @@ pub fn set_click_through(app: &AppHandle, enabled: bool) -> Result<(), String> {
     };
     show_player_osd(app, &msg);
     sync_player_drag_mode(app);
+    apply_player_borderless_effects(app);
     emit_state(app);
     Ok(())
 }
@@ -310,7 +479,9 @@ pub fn set_decorations(app: &AppHandle, enabled: bool) -> Result<(), String> {
             .set_decorations(enabled)
             .map_err(|e| format!("切换边框模式失败: {e}"))?;
         let _ = player.set_shadow(enabled);
-        if !enabled {
+        if enabled {
+            restore_windows_dwm_border(&player);
+        } else {
             disable_windows_dwm_border(&player);
         }
     }
@@ -330,6 +501,41 @@ pub fn set_decorations(app: &AppHandle, enabled: bool) -> Result<(), String> {
         },
     );
     sync_player_drag_mode(app);
+    apply_player_borderless_effects(app);
+    emit_state(app);
+    Ok(())
+}
+
+pub fn set_borderless_radius(app: &AppHandle, radius: u32) -> Result<(), String> {
+    let clamped = radius.min(64);
+    let cfg_copy = {
+        let state = app.state::<AppState>();
+        let mut guard = state.0.lock().unwrap();
+        if guard.config.borderless_radius == clamped {
+            return Ok(());
+        }
+        guard.config.borderless_radius = clamped;
+        guard.config.clone()
+    };
+    persist_and_sync(app, cfg_copy);
+    apply_player_borderless_effects(app);
+    emit_state(app);
+    Ok(())
+}
+
+pub fn set_borderless_feather(app: &AppHandle, feather: u32) -> Result<(), String> {
+    let clamped = feather.min(80);
+    let cfg_copy = {
+        let state = app.state::<AppState>();
+        let mut guard = state.0.lock().unwrap();
+        if guard.config.borderless_feather == clamped {
+            return Ok(());
+        }
+        guard.config.borderless_feather = clamped;
+        guard.config.clone()
+    };
+    persist_and_sync(app, cfg_copy);
+    apply_player_borderless_effects(app);
     emit_state(app);
     Ok(())
 }
@@ -366,22 +572,21 @@ pub fn set_fullscreen(app: &AppHandle, enabled: bool) -> Result<(), String> {
     }
 
     sync_player_drag_mode(app);
+    apply_player_borderless_effects(app);
     emit_state(app);
     Ok(())
 }
 
 pub fn set_opacity(app: &AppHandle, opacity: f64) -> Result<(), String> {
     let clamped = opacity.clamp(0.0, 1.0);
-    let (click_through, cfg_copy) = {
+    let cfg_copy = {
         let state = app.state::<AppState>();
         let mut guard = state.0.lock().unwrap();
         guard.config.opacity = clamped;
-        (guard.click_through, guard.config.clone())
+        guard.config.clone()
     };
     persist_and_sync(app, cfg_copy);
-    if let Some(player) = get_player(app) {
-        apply_windows_opacity(&player, clamped, click_through);
-    }
+    apply_player_borderless_effects(app);
     emit_state(app);
     Ok(())
 }
@@ -454,11 +659,51 @@ pub fn navigate_player(app: &AppHandle, raw_url: &str) -> Result<String, String>
         guard.config.last_url = parsed.to_string();
         guard.config.last_position = 0.0;
         guard.pending_restore = None;
+        guard.player_page_loaded = false;
         guard.config.clone()
     };
     persist_and_sync(app, cfg_copy);
     emit_state(app);
     Ok(parsed.to_string())
+}
+
+pub fn clamp_position_to_monitors(
+    window: &WebviewWindow,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+) -> Option<(i32, i32)> {
+    let monitors = window.available_monitors().ok()?;
+    let w = width as i32;
+    let h = height as i32;
+
+    for mon in &monitors {
+        let area = mon.work_area();
+        let left = area.position.x;
+        let top = area.position.y;
+        let right = left + area.size.width as i32;
+        let bottom = top + area.size.height as i32;
+
+        let overlap_x = (x + w).min(right) - x.max(left);
+        let overlap_y = (y + h).min(bottom) - y.max(top);
+        if overlap_x >= 80 && overlap_y >= 80 {
+            return Some((x, y));
+        }
+    }
+
+    let fallback = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten())
+        .or_else(|| monitors.into_iter().next())?;
+    let area = fallback.work_area();
+    let min_x = area.position.x;
+    let min_y = area.position.y;
+    let max_x = (area.position.x + area.size.width as i32 - w).max(min_x);
+    let max_y = (area.position.y + area.size.height as i32 - h).max(min_y);
+    Some((x.clamp(min_x, max_x), y.clamp(min_y, max_y)))
 }
 
 pub fn set_player_size(app: &AppHandle, width: f64, height: f64) -> Result<(), String> {
@@ -470,6 +715,13 @@ pub fn set_player_size(app: &AppHandle, width: f64, height: f64) -> Result<(), S
         .set_size(tauri::LogicalSize::new(width, height))
         .map_err(|e| format!("调整窗口大小失败: {e}"))?;
     sync_player_bounds_to_state(app);
+    let cfg_copy = {
+        let state = app.state::<AppState>();
+        let guard = state.0.lock().unwrap();
+        guard.config.clone()
+    };
+    persist_and_sync(app, cfg_copy);
+    emit_state(app);
     Ok(())
 }
 
@@ -506,29 +758,107 @@ pub fn snap_player_corner(app: &AppHandle, corner: &str) -> Result<(), String> {
         .set_position(tauri::PhysicalPosition::new(x, y))
         .map_err(|e| format!("移动窗口位置失败: {e}"))?;
     sync_player_bounds_to_state(app);
+    let cfg_copy = {
+        let state = app.state::<AppState>();
+        let guard = state.0.lock().unwrap();
+        guard.config.clone()
+    };
+    persist_and_sync(app, cfg_copy);
+    emit_state(app);
     Ok(())
 }
 
-pub fn sync_player_bounds_to_state(app: &AppHandle) {
+pub fn sync_player_bounds_to_state(app: &AppHandle) -> bool {
     let Some(player) = get_player(app) else {
-        return;
+        return false;
     };
     if player.is_fullscreen().unwrap_or(false) || player.is_minimized().unwrap_or(false) {
-        return;
+        return false;
     }
     if let (Ok(pos), Ok(size)) = (player.outer_position(), player.inner_size()) {
-        if size.width >= 200 && size.height >= 120 {
+        if size.width >= 200 && size.height >= 120 && pos.x > -10_000 && pos.y > -10_000 {
             let state = app.state::<AppState>();
             let mut guard = state.0.lock().unwrap();
+            let changed = guard.config.player_x != Some(pos.x)
+                || guard.config.player_y != Some(pos.y)
+                || guard.config.player_width != Some(size.width)
+                || guard.config.player_height != Some(size.height);
             guard.config.player_x = Some(pos.x);
             guard.config.player_y = Some(pos.y);
             guard.config.player_width = Some(size.width);
             guard.config.player_height = Some(size.height);
+            return changed;
         }
     }
+    false
 }
 
-fn urls_match_for_restore(a: &str, b: &str) -> bool {
+pub fn sync_control_bounds_to_state(app: &AppHandle) -> bool {
+    let Some(control) = get_control(app) else {
+        return false;
+    };
+    if control.is_minimized().unwrap_or(false) {
+        return false;
+    }
+    if let (Ok(pos), Ok(size)) = (control.outer_position(), control.inner_size()) {
+        if size.width >= 400 && size.height >= 400 && pos.x > -10_000 && pos.y > -10_000 {
+            let state = app.state::<AppState>();
+            let mut guard = state.0.lock().unwrap();
+            let changed = guard.config.control_x != Some(pos.x)
+                || guard.config.control_y != Some(pos.y)
+                || guard.config.control_width != Some(size.width)
+                || guard.config.control_height != Some(size.height);
+            guard.config.control_x = Some(pos.x);
+            guard.config.control_y = Some(pos.y);
+            guard.config.control_width = Some(size.width);
+            guard.config.control_height = Some(size.height);
+            return changed;
+        }
+    }
+    false
+}
+
+pub fn schedule_debounced_bounds_sync(app: &AppHandle) {
+    let now_ms = now_unix_ms();
+    let save_gen = {
+        let state = app.state::<AppState>();
+        let mut guard = state.0.lock().unwrap();
+        if guard.exiting
+            || guard.startup_pull_pending
+            || guard.pending_restore.as_ref().is_some_and(|p| now_ms < p.expires_at_ms)
+            || now_ms < guard.restore_guard_until_ms
+        {
+            return;
+        }
+        guard.bounds_save_gen = guard.bounds_save_gen.wrapping_add(1);
+        guard.bounds_save_gen
+    };
+
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        let now_ms = now_unix_ms();
+        let cfg_opt = {
+            let state = app_clone.state::<AppState>();
+            let guard = state.0.lock().unwrap();
+            if guard.exiting
+                || guard.bounds_save_gen != save_gen
+                || guard.startup_pull_pending
+                || guard.pending_restore.as_ref().is_some_and(|p| now_ms < p.expires_at_ms)
+                || now_ms < guard.restore_guard_until_ms
+            {
+                None
+            } else {
+                Some(guard.config.clone())
+            }
+        };
+        if let Some(cfg) = cfg_opt {
+            persist_and_sync(&app_clone, cfg);
+        }
+    });
+}
+
+pub fn urls_match_for_restore(a: &str, b: &str) -> bool {
     let clean = |s: &str| -> String {
         let no_hash = s.split('#').next().unwrap_or(s);
         if let Ok(parsed) = tauri::Url::parse(no_hash) {
@@ -558,7 +888,7 @@ pub fn apply_pending_restore_if_matching(app: &AppHandle, loaded_url: &str) {
         let mut guard = state.0.lock().unwrap();
         if let Some(p) = &guard.pending_restore {
             if urls_match_for_restore(&p.url, loaded_url) {
-                guard.restore_guard_until_ms = now_ms + 1600;
+                guard.restore_guard_until_ms = now_ms + 2200;
                 guard.pending_restore.take()
             } else {
                 None
@@ -590,8 +920,52 @@ pub fn handle_player_sync_message(app: &AppHandle, info: PlayerPlaybackInfo) {
 
         guard.last_sync_ms = now_ms;
 
-        // Ignore intermediate values while a bookmark restore / page navigation is settling
-        if guard.pending_restore.is_some() || now_ms < guard.restore_guard_until_ms {
+        // Ignore persistent state updates while initial cloud pull or page restore is settling,
+        // while allowing non-persistent UI state (episodes/playback state) once the target URL matches.
+        if guard.startup_pull_pending {
+            return;
+        }
+        let in_restore_guard = if let Some(ref p) = guard.pending_restore {
+            if now_ms < p.expires_at_ms {
+                true
+            } else {
+                guard.pending_restore = None;
+                false
+            }
+        } else {
+            false
+        } || now_ms < guard.restore_guard_until_ms;
+
+        if in_restore_guard {
+            let url_matches = !info.url.is_empty()
+                && info.url != "about:blank"
+                && (urls_match_for_restore(&guard.current_url, &info.url)
+                    || urls_match_for_restore(&guard.config.last_url, &info.url));
+            if url_matches {
+                let mut ui_changed = false;
+                if guard.is_playing != info.is_playing {
+                    guard.is_playing = info.is_playing;
+                    ui_changed = true;
+                }
+                if guard.web_fullscreen != info.web_fullscreen {
+                    guard.web_fullscreen = info.web_fullscreen;
+                    ui_changed = true;
+                }
+                if guard.danmaku_enabled != info.danmaku_enabled {
+                    guard.danmaku_enabled = info.danmaku_enabled;
+                    ui_changed = true;
+                }
+                if let Some(ep) = info.episodes {
+                    if guard.episodes != ep {
+                        guard.episodes = ep;
+                        ui_changed = true;
+                    }
+                }
+                if ui_changed {
+                    drop(guard);
+                    emit_state(app);
+                }
+            }
             return;
         }
 
@@ -739,37 +1113,46 @@ pub fn handle_player_sync_message(app: &AppHandle, info: PlayerPlaybackInfo) {
 }
 
 pub async fn capture_and_persist_last_state(app: &AppHandle, force_disk_save: bool) {
-    sync_player_bounds_to_state(app);
+    let player_bounds_changed = sync_player_bounds_to_state(app);
+    let control_bounds_changed = sync_control_bounds_to_state(app);
+    let bounds_changed = player_bounds_changed || control_bounds_changed;
     let info = query_player_playback_info(app).await;
+    let now_ms = now_unix_ms();
 
-    let (cfg_to_save, changed, episode_changed) = {
+    let (cfg_to_save, changed, should_stage_sync) = {
         let state = app.state::<AppState>();
         let mut guard = state.0.lock().unwrap();
         let before_json = serde_json::to_string(&guard.config).ok();
         let mut ep_changed = false;
+        let guarded = guard.startup_pull_pending
+            || guard
+                .pending_restore
+                .as_ref()
+                .is_some_and(|p| now_ms < p.expires_at_ms)
+            || now_ms < guard.restore_guard_until_ms;
 
-        if let Some(info) = info {
-            if !info.url.is_empty() && info.url != "about:blank" {
-                if guard.config.last_url != info.url {
-                    ep_changed = true;
+        if !guarded {
+            if let Some(info) = info {
+                if !info.url.is_empty() && info.url != "about:blank" {
+                    if guard.config.last_url != info.url {
+                        ep_changed = true;
+                    }
+                    guard.current_url = info.url.clone();
+                    guard.config.last_url = info.url.clone();
                 }
-                guard.current_url = info.url.clone();
-                guard.config.last_url = info.url.clone();
-            }
-            if !info.title.is_empty() {
-                if guard.config.last_title != info.title {
-                    ep_changed = true;
+                if !info.title.is_empty() {
+                    if guard.config.last_title != info.title {
+                        ep_changed = true;
+                    }
+                    guard.config.last_title = info.title.clone();
                 }
-                guard.config.last_title = info.title.clone();
-            }
-            if info.has_video {
-                guard.config.last_position = info.current_time.max(0.0);
-                guard.config.last_duration = info.duration.max(0.0);
-                guard.config.volume = info.volume.clamp(0.0, 1.0);
-                guard.config.muted = info.muted;
-            }
+                if info.has_video {
+                    guard.config.last_position = info.current_time.max(0.0);
+                    guard.config.last_duration = info.duration.max(0.0);
+                    guard.config.volume = info.volume.clamp(0.0, 1.0);
+                    guard.config.muted = info.muted;
+                }
 
-            if guard.pending_restore.is_none() {
                 if let Some(bound_id) = guard.config.bound_bookmark_id.clone() {
                     if let Some(bm) = guard.config.bookmarks.iter_mut().find(|b| b.id == bound_id) {
                         let mut bm_changed = false;
@@ -816,14 +1199,15 @@ pub async fn capture_and_persist_last_state(app: &AppHandle, force_disk_save: bo
         }
 
         let after_json = serde_json::to_string(&guard.config).ok();
-        let changed = before_json != after_json;
-        (guard.config.clone(), changed, ep_changed)
+        let changed = before_json != after_json || bounds_changed;
+        let stage = !guarded && (ep_changed || bounds_changed);
+        (guard.config.clone(), changed, stage)
     };
 
     if changed || force_disk_save {
         let _ = save_config(app, &cfg_to_save);
     }
-    if episode_changed {
+    if should_stage_sync {
         crate::github_sync::stage_sync_snapshot(app, &cfg_to_save);
     }
 }
@@ -980,12 +1364,14 @@ pub fn jump_to_bookmark(app: &AppHandle, bookmark_id: &str, bind: bool) -> Resul
             guard.config.last_duration = bm.duration;
             guard.config.volume = bm.volume;
             guard.config.muted = bm.muted;
+            guard.player_page_loaded = false;
             guard.pending_restore = Some(PendingRestore {
                 url: bm.url.clone(),
                 position: bm.position,
                 volume: bm.volume,
                 muted: bm.muted,
                 toast,
+                expires_at_ms: now_ms + 20_000,
             });
         } else {
             guard.pending_restore = None;
@@ -1173,12 +1559,79 @@ pub fn set_language(app: &AppHandle, language: &str) -> Result<(), String> {
 
 pub fn get_settings_json_string(app: &AppHandle) -> Result<String, String> {
     sync_player_bounds_to_state(app);
+    sync_control_bounds_to_state(app);
     let cfg = {
         let state = app.state::<AppState>();
         let guard = state.0.lock().unwrap();
         guard.config.clone()
     };
     serde_json::to_string_pretty(&cfg).map_err(|e| format!("序列化设置失败: {e}"))
+}
+
+#[cfg(target_os = "windows")]
+pub async fn import_all_settings_json(app: &AppHandle) -> Result<Option<String>, String> {
+    use windows::core::{PCWSTR, PWSTR};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OPENFILENAMEW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST,
+    };
+
+    let owner_hwnd_raw = get_control(app)
+        .and_then(|w| w.hwnd().ok())
+        .map(|h| h.0 as isize)
+        .unwrap_or(0);
+
+    let chosen_path = tokio::task::spawn_blocking(move || -> Option<String> {
+        let mut file_buf: Vec<u16> = vec![0; 1024];
+        let filter: Vec<u16> = "JSON Files (*.json)\0*.json\0All Files (*.*)\0*.*\0\0"
+            .encode_utf16()
+            .collect();
+        let def_ext: Vec<u16> = "json\0".encode_utf16().collect();
+        let title: Vec<u16> = "Import Settings (JSON)\0".encode_utf16().collect();
+
+        unsafe {
+            let mut ofn: OPENFILENAMEW = std::mem::zeroed();
+            ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+            ofn.hwndOwner = HWND(owner_hwnd_raw as *mut _);
+            ofn.lpstrFilter = PCWSTR(filter.as_ptr());
+            ofn.nFilterIndex = 1;
+            ofn.lpstrFile = PWSTR(file_buf.as_mut_ptr());
+            ofn.nMaxFile = file_buf.len() as u32;
+            ofn.lpstrDefExt = PCWSTR(def_ext.as_ptr());
+            ofn.lpstrTitle = PCWSTR(title.as_ptr());
+            ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+            if GetOpenFileNameW(&mut ofn).as_bool() {
+                let end = file_buf.iter().position(|&c| c == 0).unwrap_or(file_buf.len());
+                Some(String::from_utf16_lossy(&file_buf[..end]))
+            } else {
+                None
+            }
+        }
+    })
+    .await
+    .map_err(|e| format!("打开文件选择对话框失败: {e}"))?;
+
+    let Some(path) = chosen_path else {
+        return Ok(None);
+    };
+    let raw = std::fs::read_to_string(&path).map_err(|e| format!("读取导入文件失败: {e}"))?;
+    let mut cfg = serde_json::from_str::<crate::config::AppConfig>(&raw)
+        .map_err(|e| format!("JSON 格式无效: {e}"))?;
+    cfg.ensure_all_actions();
+    crate::github_sync::apply_cloud_config_silently(app, cfg);
+    let applied_cfg = {
+        let state = app.state::<AppState>();
+        let guard = state.0.lock().unwrap();
+        guard.config.clone()
+    };
+    crate::github_sync::stage_sync_snapshot(app, &applied_cfg);
+    Ok(Some(path))
+}
+
+#[cfg(not(target_os = "windows"))]
+pub async fn import_all_settings_json(_app: &AppHandle) -> Result<Option<String>, String> {
+    Err("当前平台暂不支持原生打开文件对话框".to_string())
 }
 
 #[cfg(target_os = "windows")]

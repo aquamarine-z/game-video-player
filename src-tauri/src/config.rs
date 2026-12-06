@@ -166,11 +166,17 @@ pub struct AppConfig {
     pub muted: bool,
     pub always_on_top: bool,
     pub decorations: bool,
+    pub borderless_radius: u32,
+    pub borderless_feather: u32,
     pub opacity: f64,
     pub player_x: Option<i32>,
     pub player_y: Option<i32>,
     pub player_width: Option<u32>,
     pub player_height: Option<u32>,
+    pub control_x: Option<i32>,
+    pub control_y: Option<i32>,
+    pub control_width: Option<u32>,
+    pub control_height: Option<u32>,
     pub bound_bookmark_id: Option<String>,
     #[serde(deserialize_with = "deserialize_shortcuts_compat")]
     pub shortcuts: BTreeMap<ShortcutAction, Vec<String>>,
@@ -190,11 +196,17 @@ impl Default for AppConfig {
             muted: false,
             always_on_top: true,
             decorations: true,
+            borderless_radius: 0,
+            borderless_feather: 0,
             opacity: 1.0,
             player_x: None,
             player_y: None,
             player_width: None,
             player_height: None,
+            control_x: None,
+            control_y: None,
+            control_width: None,
+            control_height: None,
             bound_bookmark_id: None,
             shortcuts: default_shortcuts_map(),
             bookmarks: Vec::new(),
@@ -223,6 +235,8 @@ impl AppConfig {
         }
         self.opacity = self.opacity.clamp(0.0, 1.0);
         self.volume = self.volume.clamp(0.0, 1.0);
+        self.borderless_radius = self.borderless_radius.min(64);
+        self.borderless_feather = self.borderless_feather.min(80);
         if self.home_url.trim().is_empty() {
             self.home_url = DEFAULT_BILIBILI_URL.to_string();
         }

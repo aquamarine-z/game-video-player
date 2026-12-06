@@ -786,6 +786,50 @@ body {
   padding: 0 11px;
 }
 
+.apple-pill-slider.compact {
+  height: 26px;
+}
+
+.borderless-subpanel {
+  border-top: 0.5px solid var(--hairline);
+  padding: 10px 0 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.borderless-subpanel + .ios-row {
+  border-top: 0.5px solid var(--hairline);
+}
+
+.borderless-subpanel.is-inactive .apple-pill-slider,
+.borderless-subpanel.is-inactive .chip-row {
+  opacity: 0.72;
+}
+
+.borderless-control-block {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.borderless-label-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.borderless-inactive-hint {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 0.5px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 500;
+}
+
 .apple-pill-fill {
   position: absolute;
   left: 0;

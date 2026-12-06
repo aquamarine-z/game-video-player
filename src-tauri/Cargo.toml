@@ -1,6 +1,6 @@
 [package]
 name = "game_video_player"
-version = "0.1.1"
+version = "0.1.2"
 description = "Always-on-top click-through Bilibili overlay video player controlled by customizable global hotkeys and gamepads"
 authors = ["game_video_player"]
 edition = "2024"
@@ -23,6 +23,7 @@ webview2-com = "0.39.1"
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
     "Win32_Networking_WinHttp",
     "Win32_Security",
     "Win32_System_Threading",

@@ -1,7 +1,7 @@
 /// Initialization script injected into the player WebView so links that attempt
 /// to open in a new tab/window (`target="_blank"` or `window.open`) navigate in
 /// the same overlay player window instead of spawning unmanaged windows.
-pub const PLAYER_INIT_SCRIPT: &str = r#"
+pub const PLAYER_INIT_SCRIPT: &str = r##"
 (function() {
   if (window.__GVP_INIT__) return;
   window.__GVP_INIT__ = true;
@@ -61,7 +61,9 @@ pub const PLAYER_INIT_SCRIPT: &str = r#"
         bar.textContent = '⋮⋮ 拖动窗口';
         Object.assign(bar.style, {
           position: 'fixed',
-          top: '6px',
+          top: (window.__GVP_BORDERLESS_STYLE__ && window.__GVP_BORDERLESS_STYLE__.feather > 0
+            ? Math.max(6, Math.min(28, Math.round(window.__GVP_BORDERLESS_STYLE__.feather * 0.45)))
+            : 6) + 'px',
           left: '50%',
           transform: 'translateX(-50%)',
           zIndex: '2147483646',
@@ -103,6 +105,153 @@ pub const PLAYER_INIT_SCRIPT: &str = r#"
       bar.style.display = 'none';
     }
   };
+
+  window.__GVP_BORDERLESS_STYLE__ = { radius: 0, feather: 0, opacity: 1 };
+
+  const syncBorderlessRootCss = (active) => {
+    const id = '__gvp_borderless_css__';
+    let st = document.getElementById(id);
+    if (active) {
+      if (!st) {
+        st = document.createElement('style');
+        st.id = id;
+        st.textContent =
+          'html { background: transparent !important; background-color: transparent !important; background-image: linear-gradient(transparent, transparent) !important; overflow: hidden !important; width: 100% !important; height: 100% !important; }' +
+          'body { position: fixed !important; inset: 0 !important; margin: 0 !important; width: 100% !important; height: 100% !important; min-width: 0 !important; max-width: 100% !important; min-height: 0 !important; max-height: 100% !important; box-sizing: border-box !important; overflow-x: hidden !important; overflow-y: auto !important; transform: translateZ(0) !important; }' +
+          'html::-webkit-scrollbar, body::-webkit-scrollbar { width: 0 !important; height: 0 !important; display: none !important; }' +
+          'html, body { scrollbar-width: none !important; }';
+        (document.head || document.documentElement).appendChild(st);
+      }
+    } else if (st) {
+      st.remove();
+    }
+  };
+
+  const renderBorderlessStyle = () => {
+    const root = document.documentElement;
+    const body = document.body;
+    if (!root) return;
+    const st = window.__GVP_BORDERLESS_STYLE__ || { radius: 0, feather: 0, opacity: 1 };
+    const w = window.innerWidth || root.clientWidth || 640;
+    const h = window.innerHeight || root.clientHeight || 360;
+    const maxDim = Math.floor(Math.min(w, h) / 2);
+    const r = Math.max(0, Math.min(Math.round(Number(st.radius) || 0), maxDim));
+    const f = Math.max(0, Math.min(Math.round(Number(st.feather) || 0), maxDim));
+    const op = Math.max(0, Math.min(1, Number.isFinite(Number(st.opacity)) ? Number(st.opacity) : 1));
+
+    const bar = document.getElementById('__gvp_drag_bar__');
+    if (bar) {
+      bar.style.top = (f > 0 ? Math.max(6, Math.min(28, Math.round(f * 0.45))) : 6) + 'px';
+    }
+
+    if (r === 0 && f === 0) {
+      syncBorderlessRootCss(false);
+      if (body) {
+        if (window.__GVP_SAVED_BODY_BG__ !== undefined) {
+          body.style.backgroundColor = window.__GVP_SAVED_BODY_BG__;
+          delete window.__GVP_SAVED_BODY_BG__;
+        }
+        body.style.opacity = '';
+        body.style.clipPath = '';
+        body.style.webkitClipPath = '';
+        body.style.maskImage = '';
+        body.style.maskComposite = '';
+        body.style.maskSize = '';
+        body.style.maskPosition = '';
+        body.style.maskRepeat = '';
+      }
+      return;
+    }
+
+    if (!body) return;
+
+    if (window.__GVP_SAVED_BODY_BG__ === undefined) {
+      const bodyBg = window.getComputedStyle(body).backgroundColor;
+      const htmlBg = window.getComputedStyle(root).backgroundColor;
+      window.__GVP_SAVED_BODY_BG__ = body.style.backgroundColor;
+      if (
+        (!bodyBg || bodyBg === 'rgba(0, 0, 0, 0)' || bodyBg === 'transparent') &&
+        htmlBg &&
+        htmlBg !== 'rgba(0, 0, 0, 0)' &&
+        htmlBg !== 'transparent'
+      ) {
+        body.style.backgroundColor = htmlBg;
+      }
+    }
+
+    syncBorderlessRootCss(true);
+    body.style.opacity = op < 0.999 ? String(op) : '';
+
+    if (r > 0) {
+      const clip = `inset(0px round ${r}px)`;
+      body.style.clipPath = clip;
+      body.style.webkitClipPath = clip;
+    } else {
+      body.style.clipPath = '';
+      body.style.webkitClipPath = '';
+    }
+
+    if (f > 0) {
+      const f1 = (f * 0.25).toFixed(1);
+      const f2 = (f * 0.5).toFixed(1);
+      const f3 = (f * 0.75).toFixed(1);
+      const hGrad =
+        `linear-gradient(to right, ` +
+        `rgba(0,0,0,0) 0px, rgba(0,0,0,0.16) ${f1}px, rgba(0,0,0,0.5) ${f2}px, rgba(0,0,0,0.84) ${f3}px, ` +
+        `rgba(0,0,0,1) ${f}px, rgba(0,0,0,1) calc(100% - ${f}px), ` +
+        `rgba(0,0,0,0.84) calc(100% - ${f3}px), rgba(0,0,0,0.5) calc(100% - ${f2}px), ` +
+        `rgba(0,0,0,0.16) calc(100% - ${f1}px), rgba(0,0,0,0) 100%)`;
+      const vGrad =
+        `linear-gradient(to bottom, ` +
+        `rgba(0,0,0,0) 0px, rgba(0,0,0,0.16) ${f1}px, rgba(0,0,0,0.5) ${f2}px, rgba(0,0,0,0.84) ${f3}px, ` +
+        `rgba(0,0,0,1) ${f}px, rgba(0,0,0,1) calc(100% - ${f}px), ` +
+        `rgba(0,0,0,0.84) calc(100% - ${f3}px), rgba(0,0,0,0.5) calc(100% - ${f2}px), ` +
+        `rgba(0,0,0,0.16) calc(100% - ${f1}px), rgba(0,0,0,0) 100%)`;
+
+      body.style.maskImage = `${hGrad}, ${vGrad}`;
+      body.style.maskComposite = 'intersect';
+      body.style.maskSize = '100% 100%';
+      body.style.maskPosition = '0px 0px';
+      body.style.maskRepeat = 'no-repeat';
+    } else {
+      body.style.maskImage = '';
+      body.style.maskComposite = '';
+      body.style.maskSize = '';
+      body.style.maskPosition = '';
+      body.style.maskRepeat = '';
+    }
+  };
+
+  window.__gvpApplyBorderlessStyle = function(radius, feather, opacity) {
+    window.__GVP_BORDERLESS_STYLE__ = {
+      radius: Math.max(0, Number(radius) || 0),
+      feather: Math.max(0, Number(feather) || 0),
+      opacity: opacity === undefined ? 1 : Math.max(0, Math.min(1, Number(opacity))),
+    };
+    renderBorderlessStyle();
+  };
+
+  let borderlessRaf = 0;
+  const scheduleBorderlessRender = () => {
+    const st = window.__GVP_BORDERLESS_STYLE__;
+    if (!st || (st.radius === 0 && st.feather === 0)) return;
+    if (borderlessRaf) return;
+    borderlessRaf = window.requestAnimationFrame(() => {
+      borderlessRaf = 0;
+      renderBorderlessStyle();
+    });
+  };
+  window.addEventListener('resize', scheduleBorderlessRender);
+  window.addEventListener('scroll', scheduleBorderlessRender, { passive: true });
+  if (typeof ResizeObserver === 'function' && document.documentElement) {
+    try {
+      new ResizeObserver(scheduleBorderlessRender).observe(document.documentElement);
+    } catch (_) {}
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', renderBorderlessStyle);
+  }
 
   // Prevent Chromium/WebView2 native HTML5 link/image drag-and-drop in borderless mode
   // so dragging over Bilibili video cards or links moves the window instead of dragging a URL ghost.
@@ -469,9 +618,23 @@ pub const PLAYER_INIT_SCRIPT: &str = r#"
     setTimeout(() => emitSync(true), 140);
   }, true);
 
+  const scheduleInitialSyncs = () => {
+    setTimeout(() => emitSync(true), 450);
+    setTimeout(() => emitSync(true), 1200);
+    setTimeout(() => emitSync(true), 2500);
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', scheduleInitialSyncs, { once: true });
+  } else {
+    scheduleInitialSyncs();
+  }
+  window.addEventListener('load', () => {
+    setTimeout(() => emitSync(true), 300);
+  }, { once: true });
+
   setInterval(() => emitSync(false), 1000);
 })();
-"#;
+"##;
 
 const OSD_JS_PRELUDE: &str = r#"
 const __gvpToast = (text) => {
@@ -540,6 +703,13 @@ pub fn show_osd_script(message: &str) -> String {
 pub fn set_borderless_drag_script(enabled: bool) -> String {
     format!(
         "(() => {{ if (window.__gvpSetBorderlessDrag) window.__gvpSetBorderlessDrag({enabled}); }})();"
+    )
+}
+
+pub fn set_borderless_style_script(radius: u32, feather: u32, opacity: f64) -> String {
+    let clamped = opacity.clamp(0.0, 1.0);
+    format!(
+        "(() => {{ if (window.__gvpApplyBorderlessStyle) window.__gvpApplyBorderlessStyle({radius}, {feather}, {clamped:.4}); }})();"
     )
 }
 
@@ -849,7 +1019,7 @@ pub fn restore_playback_script(position: f64, volume: f64, muted: bool, toast: &
   const targetMuted = {muted};
   const toastMsg = {toast_json};
 
-  window.__GVP_SUPPRESS_SYNC_UNTIL__ = Date.now() + 1800;
+  window.__GVP_SUPPRESS_SYNC_UNTIL__ = Date.now() + 2600;
   clearInterval(window.__gvpRestoreTimer);
   let attempts = 0;
   const applySeek = (v) => {{
@@ -863,18 +1033,24 @@ pub fn restore_playback_script(position: f64, volume: f64, muted: bool, toast: &
 
   const tryApply = () => {{
     attempts += 1;
+    window.__GVP_SUPPRESS_SYNC_UNTIL__ = Math.max(window.__GVP_SUPPRESS_SYNC_UNTIL__ || 0, Date.now() + 1400);
     const v = __gvpFindVideo();
     if (v && v.readyState >= 1) {{
       try {{
         applySeek(v);
         if (toastMsg) __gvpToast(toastMsg);
         if (targetPos > 1.5) {{
+          window.__GVP_SUPPRESS_SYNC_UNTIL__ = Date.now() + 900;
           setTimeout(() => {{
             const v2 = __gvpFindVideo();
             if (v2 && Math.abs(v2.currentTime - targetPos) > 2.5) {{
               try {{ applySeek(v2); }} catch (_) {{}}
             }}
+            window.__GVP_SUPPRESS_SYNC_UNTIL__ = 0;
+            if (window.__gvpEmitSyncNow) window.__gvpEmitSyncNow();
           }}, 550);
+        }} else {{
+          window.__GVP_SUPPRESS_SYNC_UNTIL__ = Date.now() + 600;
         }}
       }} catch (_) {{}}
       clearInterval(window.__gvpRestoreTimer);
@@ -882,6 +1058,7 @@ pub fn restore_playback_script(position: f64, volume: f64, muted: bool, toast: &
     }}
     if (attempts >= 30) {{
       clearInterval(window.__gvpRestoreTimer);
+      window.__GVP_SUPPRESS_SYNC_UNTIL__ = 0;
     }}
     return false;
   }};

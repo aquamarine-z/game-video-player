@@ -21,6 +21,7 @@ pub struct PendingRestore {
     pub volume: f64,
     pub muted: bool,
     pub toast: String,
+    pub expires_at_ms: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -106,6 +107,8 @@ pub struct AppStateSnapshot {
     pub always_on_top: bool,
     pub click_through: bool,
     pub decorations: bool,
+    pub borderless_radius: u32,
+    pub borderless_feather: u32,
     pub fullscreen: bool,
     pub opacity: f64,
     pub player_visible: bool,
@@ -140,6 +143,9 @@ pub struct RuntimeState {
     pub last_sync_ms: u64,
     pub last_disk_save_secs: u64,
     pub last_ui_emit_ms: u64,
+    pub player_page_loaded: bool,
+    pub startup_pull_pending: bool,
+    pub bounds_save_gen: u64,
     pub exiting: bool,
 }
 
@@ -147,6 +153,11 @@ pub struct AppState(pub Mutex<RuntimeState>);
 
 impl AppState {
     pub fn new(config: AppConfig, github_sync: GithubSyncConfig) -> Self {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let startup_pull_pending = github_sync.logged_in && github_sync.first_sync_completed;
         let current_url = config.last_url.clone();
         let pending_restore = if config.last_position > 1.5 || config.volume < 0.99 || config.muted {
             Some(PendingRestore {
@@ -159,6 +170,7 @@ impl AppState {
                 } else {
                     String::new()
                 },
+                expires_at_ms: now_ms + 20_000,
             })
         } else {
             None
@@ -188,6 +200,9 @@ impl AppState {
             last_sync_ms: 0,
             last_disk_save_secs: 0,
             last_ui_emit_ms: 0,
+            player_page_loaded: false,
+            startup_pull_pending,
+            bounds_save_gen: 0,
             exiting: false,
         }))
     }
@@ -242,6 +257,8 @@ pub fn build_snapshot(runtime: &RuntimeState) -> AppStateSnapshot {
         always_on_top: runtime.config.always_on_top,
         click_through: runtime.click_through,
         decorations: runtime.config.decorations,
+        borderless_radius: runtime.config.borderless_radius,
+        borderless_feather: runtime.config.borderless_feather,
         fullscreen: runtime.fullscreen,
         opacity: runtime.config.opacity,
         player_visible: runtime.player_visible,
