@@ -783,20 +783,6 @@ pub fn run() {
                 if sync_player_bounds_to_state(window.app_handle()) {
                     schedule_debounced_bounds_sync(window.app_handle());
                 }
-                if matches!(event, WindowEvent::Resized(_)) {
-                    let app = window.app_handle();
-                    let refresh_rgn = {
-                        let state = app.state::<AppState>();
-                        let guard = state.0.lock().unwrap();
-                        guard.click_through
-                            && !guard.config.decorations
-                            && !guard.fullscreen
-                            && guard.config.borderless_radius > 0
-                    };
-                    if refresh_rgn {
-                        apply_player_borderless_effects(app);
-                    }
-                }
             }
             WindowEvent::Moved(_) | WindowEvent::Resized(_) if window.label() == CONTROL_LABEL => {
                 if sync_control_bounds_to_state(window.app_handle()) {

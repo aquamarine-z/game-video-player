@@ -55,9 +55,9 @@ A lightweight Windows always-on-top floating video overlay player built with **T
 
 ## Download & Build
 
-Download the latest Windows installers (current `v0.1.2`) from [Releases](../../releases):
-- `Game Video Player_0.1.2_x64-setup.exe` (NSIS installer)
-- `Game Video Player_0.1.2_x64_en-US.msi` (MSI installer)
+Download the latest Windows installers (current `v0.1.3`) from [Releases](../../releases):
+- `Game Video Player_0.1.3_x64-setup.exe` (NSIS installer)
+- `Game Video Player_0.1.3_x64_en-US.msi` (MSI installer)
 
 Or build locally from source on Windows 10/11 (Node.js, `pnpm`, Rust toolchain, WebView2):
 

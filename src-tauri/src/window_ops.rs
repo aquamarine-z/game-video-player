@@ -290,31 +290,58 @@ pub fn apply_windows_borderless_transparency(window: &WebviewWindow, enabled: bo
 pub fn apply_windows_borderless_transparency(_window: &WebviewWindow, _enabled: bool) {}
 
 #[cfg(target_os = "windows")]
-pub fn apply_windows_round_region(window: &WebviewWindow, radius_logical: u32) {
+pub fn clear_layered_alpha_for_per_pixel_composition(
+    window: &WebviewWindow,
+    click_through: bool,
+) {
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetLayeredWindowAttributes, GetWindowLongW, SetWindowLongW, GWL_EXSTYLE,
+        LAYERED_WINDOW_ATTRIBUTES_FLAGS, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+    };
 
     let Ok(raw_hwnd) = window.hwnd() else {
         return;
     };
-    let Ok(size) = window.outer_size() else {
-        return;
-    };
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let d = ((radius_logical as f64) * scale * 2.0).round() as i32;
     let hwnd = HWND(raw_hwnd.0);
     unsafe {
-        if d > 0 && size.width > 0 && size.height > 0 {
-            let rgn = CreateRoundRectRgn(0, 0, size.width as i32 + 1, size.height as i32 + 1, d, d);
-            let _ = SetWindowRgn(hwnd, Some(rgn), true);
+        let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE);
+        let layered_bit = WS_EX_LAYERED.0 as i32;
+        let transparent_bit = WS_EX_TRANSPARENT.0 as i32;
+
+        if click_through {
+            // SetLayeredWindowAttributes(LWA_ALPHA) disables DWM per-pixel alpha compositing.
+            // If LWA is active, toggle WS_EX_LAYERED off and back on (without calling
+            // SetLayeredWindowAttributes) so DirectComposition per-pixel alpha and
+            // click-through (WS_EX_LAYERED | WS_EX_TRANSPARENT) both work together.
+            let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS(0);
+            let has_lwa = (ex_style & layered_bit) != 0
+                && GetLayeredWindowAttributes(hwnd, None, None, Some(&mut flags)).is_ok();
+            if has_lwa {
+                let without_layered = (ex_style & !layered_bit) | transparent_bit;
+                SetWindowLongW(hwnd, GWL_EXSTYLE, without_layered);
+                SetWindowLongW(hwnd, GWL_EXSTYLE, without_layered | layered_bit);
+            } else {
+                let desired = ex_style | layered_bit | transparent_bit;
+                if desired != ex_style {
+                    SetWindowLongW(hwnd, GWL_EXSTYLE, desired);
+                }
+            }
         } else {
-            let _ = SetWindowRgn(hwnd, None, true);
+            let desired = ex_style & !(layered_bit | transparent_bit);
+            if desired != ex_style {
+                SetWindowLongW(hwnd, GWL_EXSTYLE, desired);
+            }
         }
     }
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn apply_windows_round_region(_window: &WebviewWindow, _radius_logical: u32) {}
+pub fn clear_layered_alpha_for_per_pixel_composition(
+    _window: &WebviewWindow,
+    _click_through: bool,
+) {
+}
 
 #[cfg(target_os = "windows")]
 pub fn clear_windows_region(window: &WebviewWindow) {
@@ -348,28 +375,22 @@ pub fn apply_player_borderless_effects(app: &AppHandle) {
     let effective_radius = if is_borderless { radius } else { 0 };
     let effective_feather = if is_borderless { feather } else { 0 };
     let borderless_transparent = effective_radius > 0 || effective_feather > 0;
-    let use_css_opacity = borderless_transparent && !click_through;
 
     if let Some(player) = get_player(app) {
-        if use_css_opacity {
-            // WS_EX_LAYERED + SetLayeredWindowAttributes(LWA_ALPHA) disables DWM per-pixel alpha
-            // compositing, turning transparent corners/feathered edges white. Remove WS_EX_LAYERED
-            // and apply opacity via CSS on <html> so per-pixel alpha works cleanly.
-            apply_windows_opacity(&player, 1.0, false);
+        if borderless_transparent {
+            // Keep per-pixel alpha compositing active for both normal and click-through modes.
+            // Never call SetLayeredWindowAttributes(LWA_ALPHA) here; apply opacity via CSS instead.
+            clear_layered_alpha_for_per_pixel_composition(&player, click_through);
             clear_windows_region(&player);
             apply_windows_borderless_transparency(&player, true);
         } else {
             apply_windows_borderless_transparency(&player, false);
             apply_windows_opacity(&player, opacity, click_through);
-            if click_through && effective_radius > 0 {
-                apply_windows_round_region(&player, effective_radius);
-            } else {
-                clear_windows_region(&player);
-            }
+            clear_windows_region(&player);
         }
     }
 
-    if use_css_opacity {
+    if borderless_transparent {
         eval_player(
             app,
             &player_js::set_borderless_style_script(effective_radius, effective_feather, opacity),

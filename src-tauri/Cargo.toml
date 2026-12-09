@@ -1,6 +1,6 @@
 [package]
 name = "game_video_player"
-version = "0.1.2"
+version = "0.1.3"
 description = "Always-on-top click-through Bilibili overlay video player controlled by customizable global hotkeys and gamepads"
 authors = ["game_video_player"]
 edition = "2024"
